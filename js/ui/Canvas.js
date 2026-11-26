@@ -2,7 +2,7 @@
 // píxel de la imagen por píxel físico de la pantalla), el damero, la sombra, la cuadrícula de
 // píxeles, la selección con hormigas y lo que dibuje la herramienta; reparte el ratón a la
 // herramienta y se desplaza con la rueda, el botón central o la barra espaciadora.
-import { checkerPattern, clampRect, context, createCanvas, unionRect } from "../core/Raster.js";
+import { checkerPattern, clampRect, context, createCanvas, drawBlended, unionRect } from "../core/Raster.js";
 import { handCursor, icon, outlineCursor, paintMini, pdnCursors } from "./Icons.js";
 import { Settings } from "../Settings.js";
 import { pixelsPerUnit } from "./Units.js";
@@ -25,7 +25,30 @@ export class CanvasView extends EventTarget {
         super();
         this.canvas = canvas;
         this.workspace = workspace;
+        // En Android (Kaint.APK y el navegador), sin esperar al compositor: el trazo sigue al dedo con
+        // menos retraso.
+        const android = !!window.KaintAndroid || /Android/i.test(navigator.userAgent);
+        this.android = android;
+        // Antes, en Android, sin esperar al compositor (desynchronized): con algunas GPU el lienzo se
+        // quedaba congelado mientras se dibujaba (la vista seguía moviéndose por dentro: el zum y la
+        // posición de abajo cambiaban, pero no se veía). Ahora, el modo normal. Al volver a la app o
+        // al recuperar el contexto, se hace un búfer nuevo y se vuelve a dibujar todo.
         this.ctx = canvas.getContext("2d");
+        if (android) {
+            const recover = () => {
+                if (this.ctx.isContextLost?.())
+                    return;
+                const w = this.canvas.width;
+                this.canvas.width = w;
+                this.render();
+            };
+            document.addEventListener("visibilitychange", () => {
+                if (document.visibilityState === "visible")
+                    setTimeout(recover, 60);
+            });
+            window.addEventListener("pageshow", () => setTimeout(recover, 60));
+            canvas.addEventListener("contextrestored", recover);
+        }
         this.doc = null;
         this.tool = null;
         this.zoom = 1;
@@ -65,7 +88,7 @@ export class CanvasView extends EventTarget {
         // aplicaciones de dibujo del móvil: la imagen se mueve con dos dedos).
         this.applyScrollbarSetting();
         window.addEventListener("kaint-settings", (e) => {
-            if (e.detail?.key === "scrollbars")
+            if (e.detail?.key === "scrollbars" || e.detail?.key === "scrollbarH" || e.detail?.key === "scrollbarV")
                 this.applyScrollbarSetting();
         });
         // Las hormigas avanzan 25 píxeles por segundo (una vuelta del patrón en 0,32 s), casi como
@@ -77,8 +100,11 @@ export class CanvasView extends EventTarget {
         });
     }
 
+    // En los teléfonos, el búfer del lienzo como mucho al doble de los píxeles CSS: con 2,75 o 3, como
+    // en muchos Android, cada fotograma movía casi el doble de píxeles sin que se note la diferencia.
     get dpr() {
-        return window.devicePixelRatio || 1;
+        const d = window.devicePixelRatio || 1;
+        return this.android ? Math.min(d, 2) : d;
     }
 
     // Píxeles CSS por píxel de la imagen.
@@ -168,6 +194,9 @@ export class CanvasView extends EventTarget {
         const value = Settings.get("scrollbars");
         const phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) <= 600;
         this.workspace.classList.toggle("no-scrollbars", value === undefined || value === null ? phone : !value);
+        // Y cada una por separado (Configuración > Lienzo).
+        this.workspace.classList.toggle("no-hscroll", Settings.get("scrollbarH") === false);
+        this.workspace.classList.toggle("no-vscroll", Settings.get("scrollbarV") === false);
     }
 
     imageToView(x, y) {
@@ -196,7 +225,10 @@ export class CanvasView extends EventTarget {
             doc.addEventListener(type, fn);
             this.listeners.push([type, fn]);
         };
-        on("pixels", (e) => this.invalidate(e.detail.rect));
+        on("pixels", (e) => {
+            this.noteLayerChange(e.detail.layer, e.detail.rect);
+            this.invalidate(e.detail.rect);
+        });
         on("layers", () => this.invalidate(null));
         on("selection", () => this.update());
         // Deshacer y rehacer cambian lo que hay bajo el puntero (el cuadro de la selección, la forma
@@ -240,7 +272,7 @@ export class CanvasView extends EventTarget {
         const dirty = doc.compositeDirty;
         if (dirty && dirty.w > 0 && dirty.h > 0) {
             const ctx = context(doc.compositeCanvas);
-            doc.composite(ctx, dirty);
+            this.compositeLayers(doc, ctx, dirty);
             // Con otro perfil de color, la imagen se ve convertida a sRGB (como Kaint).
             if (doc.colorProfile && !isSrgb(doc.colorProfile)) {
                 const part = ctx.getImageData(dirty.x, dirty.y, dirty.w, dirty.h);
@@ -250,6 +282,71 @@ export class CanvasView extends EventTarget {
             this.updateDisplay(doc, dirty);
         }
         doc.compositeDirty = null;
+    }
+
+    // La composición de las capas para la vista, como Document.composite, pero con las capas de
+    // debajo de la activa ya compuestas (y las de encima, si son todas normales: así se pueden
+    // juntar): al pintar en una imagen con muchas capas, cada fotograma compone tres lienzos en vez
+    // de todas las capas (lo que más tardaba en el teléfono).
+    compositeLayers(doc, ctx, rect) {
+        const layers = doc.layers, focus = doc.activeLayer, at = layers.indexOf(focus);
+        if (layers.length < 4 || at < 0 || (doc.preview && doc.preview.layer !== focus)) {
+            this.layerCache = null;
+            doc.composite(ctx, rect);
+            return;
+        }
+        const key = `${at}|${layers.map((l) => `${l.id}:${l.visible ? 1 : 0}:${l.opacity}:${l.blend}`).join(",")}`;
+        let c = this.layerCache;
+        if (!c || c.doc !== doc || c.key !== key || c.w !== doc.width || c.h !== doc.height || c.focus !== focus) {
+            const full = { x: 0, y: 0, w: doc.width, h: doc.height };
+            const aboveNormal = layers.slice(at + 1).every((l) => !l.visible || l.blend === "normal");
+            c = this.layerCache = { doc, key, focus, w: doc.width, h: doc.height, below: createCanvas(doc.width, doc.height),
+                                    above: aboveNormal ? createCanvas(doc.width, doc.height) : null, dirtyBelow: full, dirtyAbove: full };
+        }
+        const refresh = (canvas, from, to, r) => {
+            const g = context(canvas);
+            g.clearRect(r.x, r.y, r.w, r.h);
+            for (let i = from; i < to; i++)
+                if (layers[i].visible)
+                    drawBlended(g, layers[i].canvas, layers[i].blend, layers[i].opacity, r);
+        };
+        if (c.dirtyBelow) {
+            refresh(c.below, 0, at, clampRect(c.dirtyBelow, doc.width, doc.height));
+            c.dirtyBelow = null;
+        }
+        if (c.above && c.dirtyAbove) {
+            refresh(c.above, at + 1, layers.length, clampRect(c.dirtyAbove, doc.width, doc.height));
+            c.dirtyAbove = null;
+        }
+        ctx.clearRect(rect.x, rect.y, rect.w, rect.h);
+        ctx.drawImage(c.below, rect.x, rect.y, rect.w, rect.h, rect.x, rect.y, rect.w, rect.h);
+        if (focus.visible)
+            drawBlended(ctx, doc.preview?.layer === focus ? doc.preview.canvas : focus.canvas, focus.blend, focus.opacity, rect);
+        if (c.above) {
+            ctx.drawImage(c.above, rect.x, rect.y, rect.w, rect.h, rect.x, rect.y, rect.w, rect.h);
+        } else {
+            for (let i = at + 1; i < layers.length; i++)
+                if (layers[i].visible)
+                    drawBlended(ctx, layers[i].canvas, layers[i].blend, layers[i].opacity, rect);
+        }
+    }
+
+    // Una capa cambió: la composición guardada de las de debajo o de encima de la activa se rehace en
+    // esa zona (los cambios de la activa no la tocan).
+    noteLayerChange(layer, rect) {
+        const c = this.layerCache;
+        if (!c || layer === c.focus)
+            return;
+        const r = rect || { x: 0, y: 0, w: c.w, h: c.h };
+        const i = layer ? c.doc.layers.indexOf(layer) : -1, at = c.doc.layers.indexOf(c.focus);
+        if (layer && i < 0) {
+            this.layerCache = null;
+            return;
+        }
+        if (!layer || i < at)
+            c.dirtyBelow = unionRect(c.dirtyBelow, r);
+        if (!layer || i > at)
+            c.dirtyAbove = unionRect(c.dirtyAbove, r);
     }
 
     // Lo que se dibuja en pantalla: una copia de la composición en un lienzo acelerado (la
@@ -579,14 +676,29 @@ export class CanvasView extends EventTarget {
 
     // --- Dibujo ----------------------------------------------------------------------------
 
+    // Un dibujo en el próximo fotograma. Si el navegador deja de dar fotogramas (requestAnimationFrame
+    // se para en algunas WebView de Android con poca memoria o al volver de otra app), el lienzo no
+    // se queda congelado: pasado un momento se dibuja igual.
     update() {
-        if (this.pending)
+        if (this.pending && performance.now() - this.pendingAt < 250)
             return;
         this.pending = true;
-        requestAnimationFrame(() => {
+        this.pendingAt = performance.now();
+        const token = (this.frameToken = (this.frameToken || 0) + 1);
+        const run = () => {
+            if (token !== this.frameToken || !this.pending)
+                return;
             this.pending = false;
-            this.render();
-        });
+            clearTimeout(this.frameFallback);
+            try {
+                this.render();
+            } catch (err) {
+                console.error(err);
+            }
+        };
+        requestAnimationFrame(run);
+        clearTimeout(this.frameFallback);
+        this.frameFallback = setTimeout(run, 300);
     }
 
     // La imagen tal como se ve, recortada a la vista y en coordenadas del área de trabajo: las
@@ -1754,6 +1866,15 @@ export class CanvasView extends EventTarget {
             // Como en Kaint: Ctrl+rueda acerca o aleja hacia el puntero con pasos de 1,12 por
             // muesca (parando en el 100 %), Mayús+rueda desplaza en horizontal y la rueda sola, en
             // vertical.
+            // Alt + rueda gira la vista (de 15 en 15°; con Mayús, de grado en grado), como en Kaint.
+            if (e.altKey && !e.ctrlKey && !e.metaKey) {
+                const delta = e.deltaY || e.deltaX;
+                if (!delta)
+                    return;
+                const step = e.shiftKey ? 1 : 15, deg = (this.rotation * 180) / Math.PI + (delta > 0 ? step : -step);
+                this.setRotation((Math.round(deg / step) * step * Math.PI) / 180);
+                return;
+            }
             if (e.ctrlKey || e.metaKey) {
                 const notches = e.deltaMode === 1 ? e.deltaY / 3 : e.deltaMode === 2 ? e.deltaY : e.deltaY / 100;
                 let z = this.zoom * Math.pow(1.12, -notches);

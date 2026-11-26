@@ -1,9 +1,47 @@
 // Traducciones: los textos están en español, como en el código de Kaint, y el inglés (el idioma
 // predeterminado) sale de translations/kaint_en.ts (js/i18n/en.js) más los textos propios de la
-// web (extra).
+// web (extra). El portugués de Brasil (de Mildanner), de translations/kaint_pt_BR.ts
+// (js/i18n/pt-BR.js, que solo se carga si se elige) y sus textos propios de la web (extraPt); lo
+// que no tenga sale en inglés.
 import en from "./i18n/en.js";
+import extraPt from "./i18n/pt-BR-web.js";
+
+let pt = null;
 
 const extra = {
+    // 1.2.1: la bienvenida de Kaint.APK y el editor de GIF de la web.
+    "Arrastra para cambiar la altura de las pistas": "Drag to change the height of the tracks",
+    "Mostrar la barra de desplazamiento horizontal": "Show the horizontal scroll bar",
+    "Mostrar la barra de desplazamiento vertical": "Show the vertical scroll bar",
+    "Ocultar o mostrar la pista": "Hide or show the track",
+    "Añade los fotogramas al revés al final: la animación va y vuelve":
+        "Adds the frames in reverse at the end: the animation goes back and forth",
+    "Añade los medios elegidos detrás del fotograma elegido.":
+        "Adds the selected media after the selected frame.",
+    "El último fotograma pasa a ser el primero":
+        "The last frame becomes the first",
+    "Las imágenes abiertas en Kaint y las que importes. Arrástralas a la línea de tiempo (o haz doble clic para añadirlas al final).":
+        "The images open in Kaint and the ones you import. Drag them to the timeline (or double-click to add them at the end).",
+    "Puntos clave del fotograma elegido (sobre su imagen): arrástralos para cambiar cuándo llegan; clic derecho para la forma del movimiento":
+        "Keyframes of the selected frame (on its image): drag them to change when they arrive; right-click for the motion shape",
+    "Configurar esta pantalla":
+        "Set up this screen",
+    "Fondo con la última imagen editada":
+        "Last edited image as background",
+    "Importar del dispositivo…":
+        "Import from device…",
+    "Mostrar esta pantalla al abrir Kaint":
+        "Show this screen when Kaint opens",
+    "Mostrar las imágenes recientes":
+        "Show recent images",
+    "Nueva":
+        "New",
+    "Recientes":
+        "Recent",
+    "Todavía no hay imágenes recientes.":
+        "There are no recent images yet.",
+    "Volver":
+        "Back",
     // 1.1.9: lo propio de la web y del móvil (Kaint.APK), y textos que Kaint para el escritorio ya no usa.
     "Aberración cromática": "Chromatic Aberration",
     "Blanco a partir de": "White from",
@@ -299,6 +337,29 @@ const extra = {
         "it didn't answer in time",
     "zona %1×%2 en (%3, %4)":
         "area %1×%2 at (%3, %4)",
+    // 1.2.0
+    "Arriba, el icono de Kaint y el título de la imagen, como la barra de título de Kaint, con los botones de la ventana del tema (maximizar pasa a pantalla completa). De fábrica, desactivada en Windows.":
+        "At the top, Kaint's icon and the image title, like Kaint's title bar, with the theme's window buttons (maximize goes full screen). Off by default on Windows.",
+    "Deshacer": "Undo",
+    "Rehacer": "Redo",
+    "El botón de cerrar de las ventanas y los diálogos. Con los temas Windows 7, 8, XP, 98 y los de Linux, «Windows 10» usa el del tema.":
+        "The close button of windows and dialogs. With the Windows 7, 8, XP, 98 and Linux themes, “Windows 10” uses the theme's.",
+    "El marco y la barra de título de las ventanas, como en Windows 8. Solo con los temas Windows 8.":
+        "The window frame and title bar, like in Windows 8. Only with the Windows 8 themes.",
+    "Elegir todos": "Select All",
+    "Este navegador no sabe comprimir WebP.": "This browser can't compress WebP.",
+    "Exportando… %1 %": "Exporting… %1 %",
+    "Exportar en otro formato: PNG animado, WebP animado o vídeo MP4": "Export in another format: animated PNG, animated WebP or MP4 video",
+    "Guarda la animación como GIF, con la configuración de siempre (paleta, duración, repeticiones, efectos...).":
+        "Saves the animation as a GIF, with the usual settings (palette, duration, loops, effects...).",
+    "No se pudo exportar:\n%1": "Couldn't export:\n%1",
+    "Punta, flujo, curva de la presión, estabilizador, entrada y salida en punta (líneas de manga), variación al azar y deslizadores de tamaño y opacidad al lado del lienzo.":
+        "Tip, flow, pressure curve, stabilizer, tapered ends (manga lines), random jitter and size and opacity sliders beside the canvas.",
+    "Puntos clave del fotograma elegido": "Keyframes of the selected frame",
+    "Puntos clave del fotograma elegido: arrástralos para cambiar cuándo llegan; clic derecho para la forma del movimiento":
+        "Keyframes of the selected frame: drag them to change when they arrive; right-click for the motion's shape",
+    "Salir de la pantalla completa": "Exit full screen",
+    "veces": "times",
 };
 
 let language = "en";
@@ -355,8 +416,18 @@ export const CustomLanguages = {
     },
 };
 
-export function setLanguage(lang) {
+export async function setLanguage(lang) {
     custom = null;
+    if (lang === "pt-BR") {
+        try {
+            pt ||= (await import("./i18n/pt-BR.js")).default;
+            language = "pt-BR";
+            document.documentElement.lang = "pt-BR";
+            return;
+        } catch {
+            // Sin la tabla (no se pudo cargar), en inglés.
+        }
+    }
     if (typeof lang === "string" && lang.startsWith("custom:")) {
         custom = CustomLanguages.find(lang.slice(7));
         if (custom) {
@@ -385,8 +456,13 @@ export function tr(text, ...args) {
         out = typeof own === "string" && own ? own : en[text] ?? extra[text] ?? text;
         if (Array.isArray(out))
             out = out[0];
-    } else if (language === "en")
+    } else if (language === "en") {
         out = en[text] ?? extra[text] ?? text;
+    } else if (language === "pt-BR") {
+        out = pt[text] ?? extraPt[text] ?? en[text] ?? extra[text] ?? text;
+        if (Array.isArray(out))
+            out = out[0];
+    }
     args.forEach((a, i) => {
         out = out.split(`%${i + 1}`).join(String(a));
     });
@@ -395,9 +471,9 @@ export function tr(text, ...args) {
 
 // Como tr() para un texto con plural: %n es el número (en inglés, con la forma que toca).
 export function trn(text, n, ...args) {
-    const own = language === "custom" ? custom.strings[text] : null;
+    const own = language === "custom" ? custom.strings[text] : language === "pt-BR" ? pt[text] ?? extraPt[text] : null;
     const forms = own && (typeof own === "string" || own.length) ? (typeof own === "string" ? [own] : own)
-        : language === "en" || language === "custom" ? en[text] ?? extra[text] : null;
+        : language !== "es" ? en[text] ?? extra[text] : null;
     let out = Array.isArray(forms) ? forms[n === 1 ? 0 : Math.min(1, forms.length - 1)] : text;
     out = out.split("%n").join(String(n));
     args.forEach((a, i) => {
@@ -410,7 +486,7 @@ export function trn(text, n, ...args) {
 // en Kaint): "V:" es el verde en RGB y el valor en MSV.
 export function trc(comment, text, ...args) {
     const key = `${comment}\u0004${text}`;
-    const own = language === "custom" ? custom.strings[key] : null;
+    const own = language === "custom" ? custom.strings[key] : language === "pt-BR" ? pt[key] : null;
     if (!own && (language === "es" || !(key in en)))
         return tr(text, ...args);
     let out = own || en[key];

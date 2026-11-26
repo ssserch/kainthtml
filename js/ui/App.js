@@ -8,7 +8,7 @@ import { animationFrames, baseName, download, embeddedProfile, encode, flattened
 import { defaultSaveOptions, hasOptions as hasSaveOptions } from "../core/Encode.js";
 import { Plugins, kaintValues, pluginValues } from "../plugins/Plugins.js";
 import { isCraftFile } from "../plugins/Craft.js";
-import { BlendModes, cloneCanvas, context, createCanvas, drawBlended, thumbnail } from "../core/Raster.js";
+import { BlendModes, cloneCanvas, context, createCanvas, drawBlended, imageSignature, thumbnail } from "../core/Raster.js";
 import { scaleImage } from "../core/Resample.js";
 import { transformPixels } from "../core/ColorProfiles.js";
 import { Selection, SelectionMode } from "../core/Selection.js";
@@ -19,11 +19,11 @@ import { currentLanguage, tr, trn } from "../i18n.js";
 import { Action, keyCombo, toolButton, updateActions } from "./Actions.js";
 import { applySetting as applyAnimations, enabled as animationsEnabled } from "./Animations.js";
 import { CanvasView, ZoomPresets } from "./Canvas.js";
-import { GifEditor } from "./GifEditor.js";
+import { forgetCopiedFrames, GifEditor } from "./GifEditor.js";
 import { applyThemeColors, applyWindowButtons } from "./Themes.js";
 import { applyBackground } from "./Background.js";
 import {
-    aboutDialog, animationDialog, canvasSizeDialog, checkbox, colorProfileDialog, Dialog, dialogOpen, el, gifFramesDialog, layerPropertiesDialog, message, newImageDialog, promptNumber,
+    aboutDialog, animationDialog, canvasSizeDialog, checkbox, colorProfileDialog, Dialog, dialogOpen, el, gifFramesDialog, layerPropertiesDialog, message, newImageDialog, promptNumber, promptText,
     resizeDialog, saveAsDialog, settingsDialog, TaskDialog,
 } from "./Dialogs.js";
 import { delayFromName } from "../core/Codecs.js";
@@ -33,6 +33,9 @@ import { MenuBar, popupMenu } from "./Menu.js";
 import { colorsPanel, FloatingPanel, historyPanel, layersPanel, toolsPanel } from "./Panels.js";
 import { isPhone, MobilePanels } from "./Mobile.js";
 import { ToolOptions } from "./ToolOptions.js";
+import { CustomShapes, polygonsToMarkup } from "../core/CustomShapes.js";
+import { maskOutline } from "../core/QuickShape.js";
+import { BrushSliders } from "./BrushSliders.js";
 import { saveConfigDialog } from "./SaveDialog.js";
 import { saveAllDialog } from "./SaveAllDialog.js";
 import { installRangeWheel } from "./Wheel.js";
@@ -50,6 +53,24 @@ import { LineTool, ShapesTool } from "../tools/ShapeTools.js";
 
 const openUrl = (url) => () => window.open(url, "_blank", "noopener,noreferrer");
 
+// El nombre del programa: «Kaint» o el propio (Configuración > Interfaz de usuario > Programa).
+export function programTitle() {
+    return String(Settings.get("programTitle") || "").trim().slice(0, 60) || "Kaint";
+}
+
+// El icono del programa (el de Kaint o el propio) en la pestaña, en la barra de título simulada y
+// al añadir la página a la pantalla de inicio.
+function applyProgramIcon() {
+    const own = Settings.get("programIcon");
+    const icon = /^data:image\//.test(own || "") ? own : null;
+    const caption = document.querySelector("#caption-title .caption-icon");
+    if (caption)
+        caption.src = icon || "assets/kaint-32.png";
+    for (const [rel, fallback] of [["icon", "assets/kaint-32.png"], ["apple-touch-icon", "assets/kaint-256.png"]])
+        for (const link of document.querySelectorAll(`link[rel="${rel}"]`))
+            link.href = icon || (link.sizes?.value === "64x64" ? "assets/kaint-64.png" : fallback);
+}
+
 // El título de la página y el de la barra de título simulada (como la de Kaint para el escritorio).
 function setWindowTitle(text) {
     document.title = text;
@@ -57,6 +78,10 @@ function setWindowTitle(text) {
     if (caption)
         caption.textContent = text;
 }
+
+// Lo que en el editor de GIF no se usa con el teclado (es del lienzo, que no se ve).
+const GifBlockedActions = new Set(["copyMerged", "copySelection", "pasteImage", "growSel", "shrinkSel", "featherSel", "eraseSel", "fillSel", "invertSel",
+                                   "selectAll", "deselect", "zoomIn", "zoomOut", "zoomFit", "zoomSel", "actualSize", "crop", "pixelGrid", "rulers"]);
 
 // Las funciones de PhotoCraft (Configuración > Complementos, desactivadas por defecto) y los efectos
 // que siguen complementos de BoltBait (cada uno se activa desde Explorar complementos).
@@ -68,19 +93,59 @@ function extraVisible(e) {
     return Settings.get("photocraftExtras") === true;
 }
 
-// Firma de una imagen (tamaño y un resumen de sus píxeles) para reconocer al pegar una copia hecha en
-// Kaint, como imageSignature de Kaint. Los semitransparentes solo cuentan por su alfa: al pasar por el
-// portapapeles (PNG) su color puede cambiar un poco.
-function imageSignature(image) {
-    const c = createCanvas(image.width, image.height), g = context(c);
-    g.drawImage(image, 0, 0);
-    const d = g.getImageData(0, 0, c.width, c.height).data;
-    let h = 2166136261;
-    for (let i = 0; i < d.length; i += 4 * 7) {
-        const v = d[i + 3] === 255 ? d[i] | (d[i + 1] << 8) | (d[i + 2] << 16) : d[i + 3] << 24;
-        h = Math.imul(h ^ v, 16777619);
+// Los iconos de la esquina de arriba a la derecha de Paint.NET 5 (como los de Kaint de escritorio):
+// cada figura con un contorno blanco grueso alrededor. SVG de 20 × 20.
+function pdnCornerIcon(name) {
+    const halo = (shape, w = 2.8) => shape.replace(/^<(\w+)/, `<$1 fill="#fff" stroke="#fff" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`);
+    let body = "";
+    if (name === "tools") {
+        const handle = '<rect x="1.4" y="8.65" width="12.2" height="2.7" rx="1.2"/>';
+        const head = '<path d="M11.6 3.8H16.2V13.6H17V16.6H10.8V13.6H11.6Z"/>';
+        body = `<defs><linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8b87c"/><stop offset="1" stop-color="#b97f45"/></linearGradient>
+            <linearGradient id="s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#c9d0d8"/><stop offset="1" stop-color="#747e8a"/></linearGradient></defs>
+            <g transform="rotate(-45 10 10)">${halo(handle)}${halo(head)}
+            <rect x="1.4" y="8.65" width="12.2" height="2.7" rx="1.2" fill="url(#w)" stroke="#6e4622" stroke-width=".9"/>
+            <path d="M11.6 3.8H16.2V13.6H17V16.6H10.8V13.6H11.6Z" fill="url(#s)" stroke="#343b44" stroke-width=".9" stroke-linejoin="miter"/></g>`;
+    } else if (name === "history") {
+        const ring = "M3.61 13.71A7.6 7.6 0 1 0 5.13 5.13";
+        const head = '<path d="M1.53 5.73L6.53 2.93L6.13 8.73Z"/>';
+        body = `<path d="${ring}" fill="none" stroke="#fff" stroke-width="5.2"/>${halo('<circle cx="10.5" cy="10.5" r="6.4"/>', 3)}${halo(head, 3)}
+            <circle cx="10.5" cy="10.5" r="6.4" fill="#fbfbfb" stroke="#3a4048" stroke-width=".9"/>
+            <path d="${ring}" fill="none" stroke="#1e78d2" stroke-width="2.2"/><path d="M1.53 5.73L6.53 2.93L6.13 8.73Z" fill="#1e78d2"/>
+            <path d="M10.5 10.5V6.5M10.5 10.5L13.5 12.1" stroke="#2a2f36" stroke-width="1.5" stroke-linecap="round"/>`;
+    } else if (name === "layers") {
+        const fills = ["#5e9bd8", "#8fbfec", "#d4e9fc"];
+        for (let i = 0; i < 3; i++) {
+            const y = 4.6 * (2 - i);
+            const sheet = `<path d="M10 ${1.8 + y}L18.2 ${5.6 + y}L10 ${9.4 + y}L1.8 ${5.6 + y}Z"/>`;
+            body += halo(sheet, 2.6) + sheet.replace("<path", `<path fill="${fills[i]}" stroke="#1f4f86" stroke-width=".9"`);
+        }
+    } else if (name === "colors") {
+        const colors = ["#f24c3d", "#f79a2a", "#f5d32e", "#4cb84f", "#2f8ce0", "#8e5bd4"];
+        const at = (deg) => `${(10 + 7.8 * Math.cos((deg * Math.PI) / 180)).toFixed(2)} ${(10 - 7.8 * Math.sin((deg * Math.PI) / 180)).toFixed(2)}`;
+        body = halo('<circle cx="10" cy="10" r="7.8"/>', 3);
+        colors.forEach((c, i) => {
+            const a0 = 90 - 60 * i, a1 = a0 - 60;
+            body += `<path d="M10 10L${at(a0)}A7.8 7.8 0 0 1 ${at(a1)}Z" fill="${c}" stroke="#fff" stroke-width=".8"/>`;
+        });
+        body += '<circle cx="10" cy="10" r="7.8" fill="none" stroke="#3a4048" stroke-width=".9"/><circle cx="10" cy="10" r="2.4" fill="#fff"/>';
+    } else if (name === "settings") {
+        const pts = [];
+        for (let i = 0; i < 8; i++)
+            for (const [r, da] of [[6.3, -15], [8.6, -8.5], [8.6, 8.5], [6.3, 15]]) {
+                const t = ((i * 45 + da) * Math.PI) / 180;
+                pts.push(`${(10 + r * Math.cos(t)).toFixed(2)},${(10 + r * Math.sin(t)).toFixed(2)}`);
+            }
+        const gear = `<polygon points="${pts.join(" ")}"/>`;
+        body = `<defs><linearGradient id="m" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b4bbc3"/><stop offset="1" stop-color="#6c747e"/></linearGradient></defs>
+            ${halo(gear, 2.6)}${gear.replace("<polygon", '<polygon fill="url(#m)" stroke="#343b44" stroke-width=".9" stroke-linejoin="round"')}
+            <circle cx="10" cy="10" r="2.9" fill="#fff" stroke="#343b44" stroke-width=".9"/>`;
+    } else {
+        body = `<defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a9ce8"/><stop offset="1" stop-color="#1a5fb4"/></linearGradient></defs>
+            ${halo('<circle cx="10" cy="10" r="7.8"/>')}<circle cx="10" cy="10" r="7.8" fill="url(#b)" stroke="#144580" stroke-width=".9"/>
+            <text x="10" y="14.6" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="700" font-size="13" fill="#fff">?</text>`;
     }
-    return `${c.width}x${c.height}:${h >>> 0}`;
+    return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">${body}</svg>`)}`;
 }
 
 export class App extends EventTarget {
@@ -117,6 +182,7 @@ export class App extends EventTarget {
         // Modo colaborativo (Archivo > Colaboración y Configuración > Colaboración).
         this.collab = new CollabController(this);
         this.toolOptions = new ToolOptions(document.getElementById("tool-options"), this);
+        this.brushSliders = new BrushSliders(this, document.getElementById("workspace"));
         this.tools.addEventListener("changed", () => {
             this.view.tool = this.tools.current;
             this.view.updateCursor();
@@ -124,6 +190,7 @@ export class App extends EventTarget {
             this.view.update();
         });
         this.installKeyboard();
+        this.installCaptionButtons();
         // La rueda sobre los deslizadores de los diálogos (configurable, como en Kaint).
         installRangeWheel();
         this.installClipboard();
@@ -191,7 +258,7 @@ export class App extends EventTarget {
     applyTheme() {
         const root = document.documentElement;
         const key = JSON.stringify([Settings.get("colorScheme"), Settings.get("customTheme"), Settings.get("canvasBorderLight"),
-                                    Settings.get("canvasBorderDark"), Settings.get("titleBarColor"), Settings.get("win7Glass"),
+                                    Settings.get("canvasBorderDark"), Settings.get("titleBarColor"), Settings.get("win7Glass"), Settings.get("win8Color"),
                                     Settings.get("selectionColorLight"), Settings.get("selectionColorDark"),
                                     matchMedia("(prefers-color-scheme: dark)").matches]);
         if (this.themeKey !== key) {
@@ -210,6 +277,8 @@ export class App extends EventTarget {
     }
 
     applySettings() {
+        applyProgramIcon();
+        setWindowTitle(this.doc ? `${this.doc.isModified() ? "*" : ""}${this.doc.displayName()} - ${programTitle()}` : programTitle());
         this.applyTheme();
         applyAnimations();
         document.getElementById("workspace").classList.toggle("translucent", !!Settings.get("translucentPanels"));
@@ -236,7 +305,8 @@ export class App extends EventTarget {
             root.style.setProperty("--ui-font", `"${family}"`);
         else
             root.style.removeProperty("--ui-font");
-        const points = Math.max(0, Math.min(24, Number(Settings.get("uiFontSize")) || 0));
+        // (Menos de 6 puntos no se lee: el del sistema o del tema.)
+        const stored = Math.max(0, Math.min(24, Number(Settings.get("uiFontSize")) || 0)), points = stored < 6 ? 0 : stored;
         if (points)
             root.style.setProperty("--ui-font-size", `${Math.round((points * 96) / 72)}px`);
         else
@@ -301,8 +371,13 @@ export class App extends EventTarget {
         this.rebuildTabs();
         this.updateStatus();
         updateActions();
-        setWindowTitle(doc ? `${doc.isModified() ? "*" : ""}${doc.displayName()} - Kaint` : "Kaint");
+        setWindowTitle(doc ? `${doc.isModified() ? "*" : ""}${doc.displayName()} - ${programTitle()}` : programTitle());
         this.updateCentralView();
+    }
+
+    // La imagen actual se ve en el editor de GIF (no en el lienzo).
+    inGifEditor() {
+        return !!this.doc && this.gifDocs.has(this.doc);
     }
 
     // Archivo > Editor de GIF: la imagen actual pasa de una vista a otra ('on' la fuerza).
@@ -679,10 +754,11 @@ export class App extends EventTarget {
             strip.replaceChildren(...tabs);
         for (const doc of fresh)
             this.updateTab(doc, true);
+        this.decorateGroups();
         strip.updateArrows();
         // La imagen actual, a la vista.
         this.doc?.tab?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-        setWindowTitle(this.doc ? `${this.doc.isModified() ? "*" : ""}${this.doc.displayName()} - Kaint` : "Kaint");
+        setWindowTitle(this.doc ? `${this.doc.isModified() ? "*" : ""}${this.doc.displayName()} - ${programTitle()}` : programTitle());
     }
 
     makeTab(strip, doc) {
@@ -695,17 +771,149 @@ export class App extends EventTarget {
                 e.preventDefault();
                 this.closeDocument(doc);
             } else if (e.button === 0) {
+                // Ctrl+clic (o Mayús+clic): desde la imagen actual hasta esta, para agruparlas con el «+».
+                if ((e.ctrlKey || e.metaKey || e.shiftKey) && this.doc && doc !== this.doc) {
+                    e.preventDefault();
+                    this.stripRange = [this.doc, doc];
+                    this.decorateGroups();
+                    return;
+                }
+                this.stripRange = null;
                 this.setCurrent(doc);
-                this.startTabDrag(strip, tab, doc, e);
+                this.decorateGroups();
+                // Las de un grupo contraído no se arrastran (se separarían de las suyas, ocultas).
+                if (!doc.group?.collapsed)
+                    this.startTabDrag(strip, tab, doc, e);
             }
         });
         tab.addEventListener("contextmenu", (e) => {
             e.preventDefault();
-            popupMenu([this.actions.get("save"), this.actions.get("saveAs"), "-", this.actions.get("close"),
+            popupMenu([...this.groupMenu(doc), this.actions.get("save"), this.actions.get("saveAs"), "-", this.actions.get("close"),
                        this.actions.get("closeAll")], e.clientX, e.clientY);
         });
         tab.append(close);
         return tab;
+    }
+
+    // --- Grupos de imágenes: Ctrl+clic elige desde la imagen actual hasta otra; el «+» las agrupa. Un
+    // grupo lleva un nombre y el color de su borde, y se contrae a su primera imagen (un clic en su
+    // nombre) para ahorrar sitio en la tira.
+    groupRange() {
+        const [a, b] = this.stripRange || [];
+        const i = this.docs.indexOf(a), j = this.docs.indexOf(b);
+        if (i < 0 || j < 0 || i === j)
+            return;
+        const colors = ["#e74c3c", "#f39c12", "#27ae60", "#2980b9", "#8e44ad", "#e91e63", "#16a085", "#7f8c8d"];
+        this.groupCount = (this.groupCount || 0) + 1;
+        const group = { name: tr("Grupo %1", this.groupCount), color: colors[(this.groupCount - 1) % colors.length], collapsed: false };
+        for (let k = Math.min(i, j); k <= Math.max(i, j); k++)
+            this.docs[k].group = group;
+        this.stripRange = null;
+        this.decorateGroups();
+    }
+
+    groupMenu(doc) {
+        const range = this.stripRange && this.stripRange.includes(doc) ? [{ text: tr("Agrupar las imágenes elegidas"), icon: "list-add",
+                                                                             run: () => this.groupRange() }, "-"] : [];
+        const g = doc.group;
+        if (!g)
+            return range;
+        const refresh = () => this.decorateGroups();
+        return [...range,
+            { text: g.collapsed ? tr("Expandir el grupo") : tr("Contraer el grupo"), run: () => { g.collapsed = !g.collapsed; refresh(); } },
+            { text: tr("Cambiar el nombre del grupo…"), run: async () => {
+                const name = await promptText(tr("Grupo de imágenes"), tr("Nombre del grupo:"), g.name);
+                if (name?.trim()) {
+                    g.name = name.trim();
+                    refresh();
+                }
+            } },
+            { text: tr("Color del borde del grupo…"), run: () => {
+                const input = el("input", { type: "color", value: g.color, style: { position: "fixed", left: "-100px", top: "0" } });
+                document.body.append(input);
+                input.addEventListener("input", () => { g.color = input.value; refresh(); });
+                input.addEventListener("change", () => input.remove());
+                input.click();
+            } },
+            { text: tr("Quitar del grupo"), run: () => { doc.group = null; refresh(); } },
+            { text: tr("Desagrupar"), run: () => { for (const d of this.docs) if (d.group === g) d.group = null; refresh(); } },
+            "-"];
+    }
+
+    // Las clases y marcas de los grupos y de la selección de varias en las pestañas.
+    decorateGroups() {
+        const docs = this.docs;
+        const count = new Map();
+        for (const d of docs)
+            if (d.group)
+                count.set(d.group, (count.get(d.group) || 0) + 1);
+        for (const d of docs)
+            if (d.group && count.get(d.group) < 2)
+                d.group = null;
+        // La imagen actual dentro de un grupo contraído: se expande para verla.
+        const g0 = this.doc?.group;
+        if (g0?.collapsed && docs[docs.indexOf(this.doc) - 1]?.group === g0)
+            g0.collapsed = false;
+        let range = null;
+        if (this.stripRange) {
+            const i = docs.indexOf(this.stripRange[0]), j = docs.indexOf(this.stripRange[1]);
+            if (i >= 0 && j >= 0 && i !== j)
+                range = [Math.min(i, j), Math.max(i, j)];
+            else
+                this.stripRange = null;
+        }
+        const hidden = (i) => !!docs[i].group?.collapsed && docs[i - 1]?.group === docs[i].group;
+        let plusAt = -1;
+        if (range) {
+            const shown = [];
+            for (let i = range[0]; i <= range[1]; i++)
+                if (!hidden(i))
+                    shown.push(i);
+            plusAt = shown[Math.floor(shown.length / 2)] ?? -1;
+        }
+        docs.forEach((d, i) => {
+            const t = d.tab;
+            if (!t)
+                return;
+            const g = d.group;
+            const prev = !!g && docs[i - 1]?.group === g, next = !!g && docs[i + 1]?.group === g;
+            t.classList.toggle("grouped", !!g);
+            t.classList.toggle("group-first", !!g && !prev);
+            t.classList.toggle("group-last", !!g && (!next || g.collapsed));
+            t.classList.toggle("group-hidden", hidden(i));
+            t.classList.toggle("group-collapsed", !!g?.collapsed);
+            t.classList.toggle("in-range", !!range && i >= range[0] && i <= range[1]);
+            if (g)
+                t.style.setProperty("--group-color", g.color);
+            else
+                t.style.removeProperty("--group-color");
+            t.querySelector(":scope > .group-chip")?.remove();
+            t.querySelector(":scope > .group-plus")?.remove();
+            if (g && !prev) {
+                const members = count.get(g) || 0;
+                const chip = el("div", { className: "group-chip", textContent: g.collapsed ? `${g.name} (${members})` : g.name,
+                                         title: g.collapsed ? tr("Expandir el grupo") : tr("Contraer el grupo") });
+                chip.addEventListener("pointerdown", (e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    g.collapsed = !g.collapsed;
+                    if (g.collapsed && this.doc?.group === g && docs.find((x) => x.group === g) !== this.doc)
+                        this.setCurrent(docs.find((x) => x.group === g));
+                    this.decorateGroups();
+                });
+                t.append(chip);
+            }
+            if (i === plusAt) {
+                const plus = el("div", { className: "group-plus", textContent: "+", title: tr("Agrupar las imágenes elegidas") });
+                plus.addEventListener("pointerdown", (e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    this.groupRange();
+                });
+                t.append(plus);
+            }
+        });
+        document.getElementById("image-strip")?.updateArrows?.();
     }
 
     // Tamaño máximo de las miniaturas. A lo alto de toda la fila, como en Kaint de escritorio y
@@ -826,14 +1034,20 @@ export class App extends EventTarget {
     // animación para dejarle sitio; al soltarla, la imagen pasa a ese lugar.
     startTabDrag(strip, tab, doc, down) {
         const startX = down.clientX;
-        const tabs = () => [...strip.querySelectorAll(".image-tab")];
+        // Solo las que se ven (las de un grupo contraído, salvo la primera, están ocultas).
+        const tabs = () => [...strip.querySelectorAll(".image-tab:not(.group-hidden)")];
         let dragging = false, from = -1, to = -1, slot = 0, grabOffset = 0, autoScroll = 0, lastX = startX;
         const place = () => {
             const list = tabs();
             const box = strip.getBoundingClientRect();
             const scrolled = strip.scrollLeft;
+            // Sigue al puntero, pero como en Paint.NET no pasa de la primera ni de la última imagen ni se
+            // sale de la tira (antes seguía de largo, cortada por el borde o encima de lo de al lado).
+            const lo = Math.max(list[0].slotLeft, scrolled);
+            const hi = Math.max(lo, Math.min(list[list.length - 1].slotLeft, scrolled + strip.clientWidth - tab.offsetWidth));
+            const left = Math.min(hi, Math.max(lo, lastX - box.left + scrolled - grabOffset));
             // Dónde estaría la miniatura: el sitio cuyo centro queda más cerca del suyo.
-            const center = lastX - box.left + scrolled - grabOffset + tab.offsetWidth / 2;
+            const center = left + tab.offsetWidth / 2;
             let best = from, bestD = Infinity;
             list.forEach((t, i) => {
                 const c = t.slotLeft + t.offsetWidth / 2;
@@ -854,7 +1068,7 @@ export class App extends EventTarget {
                     dx = slot;
                 t.style.transform = dx ? `translateX(${dx}px)` : "";
             });
-            tab.style.transform = `translateX(${lastX - box.left + scrolled - grabOffset - tab.slotLeft}px)`;
+            tab.style.transform = `translateX(${left - tab.slotLeft}px)`;
         };
         const move = (e) => {
             lastX = e.clientX;
@@ -905,10 +1119,25 @@ export class App extends EventTarget {
                 t.style.transform = "";
             });
             if (to >= 0 && to !== from) {
-                const [moved] = this.docs.splice(from, 1);
-                this.docs.splice(to, 0, moved);
-                const ref = list.filter((t) => t !== tab)[to] ?? null;
-                strip.insertBefore(tab, ref);
+                // De la lista de las que se ven a la de imágenes: delante de la del sitio o, hacia la
+                // derecha, detrás (y detrás de todo su grupo si está contraído).
+                const target = this.docs.find((d) => d.tab === list[to]);
+                this.docs.splice(this.docs.indexOf(doc), 1);
+                let at = this.docs.indexOf(target);
+                if (to > from) {
+                    while (target.group?.collapsed && this.docs[at + 1]?.group === target.group)
+                        at++;
+                    at++;
+                }
+                this.docs.splice(at, 0, doc);
+                // Entre dos del mismo grupo, entra en él; lejos del suyo, lo deja.
+                const left = this.docs[at - 1]?.group, right = this.docs[at + 1]?.group;
+                if (left && left === right)
+                    doc.group = left;
+                else if (doc.group && doc.group !== left && doc.group !== right)
+                    doc.group = null;
+                strip.replaceChildren(...this.docs.map((d) => d.tab).filter(Boolean));
+                this.decorateGroups();
                 this.rememberSession();
             }
             for (const t of list) {
@@ -960,7 +1189,7 @@ export class App extends EventTarget {
             }
             tab.title = doc.displayName();
             if (doc === this.doc)
-                setWindowTitle(`${doc.isModified() ? "*" : ""}${doc.displayName()} - Kaint`);
+                setWindowTitle(`${doc.isModified() ? "*" : ""}${doc.displayName()} - ${programTitle()}`);
         };
         clearTimeout(doc.tabTimer);
         now ? paint() : (doc.tabTimer = setTimeout(paint, 400));
@@ -1038,7 +1267,8 @@ export class App extends EventTarget {
 
     createActions() {
         const has = () => !!this.doc;
-        const sel = () => !!this.doc && !this.doc.selection.isEmpty();
+        // En el editor de GIF no hay selección (el lienzo no se ve).
+        const sel = () => !!this.doc && !this.inGifEditor() && !this.doc.selection.isEmpty();
         const c = (fn) => this.command(fn);
         const A = (...args) => this.action(...args);
         // Archivo
@@ -1075,11 +1305,14 @@ export class App extends EventTarget {
         // Edición
         A("undo", tr("&Deshacer"), "edit-undo", "Ctrl+Z", () => this.undo(), () => this.doc?.history.canUndo() || this.tools.current?.isBusy());
         A("redo", tr("&Rehacer"), "edit-redo", "Ctrl+Y", () => this.redo(), () => this.doc?.history.canRedo());
-        A("cut", tr("Cor&tar"), "edit-cut", "Ctrl+X", c(() => this.cut()), sel);
-        A("copy", tr("&Copiar"), "edit-copy", "Ctrl+C", c(() => this.copy(false)), has);
+        // En el editor de GIF, copiar, cortar y pegar son de fotogramas.
+        A("cut", tr("Cor&tar"), "edit-cut", "Ctrl+X", c(() => (this.inGifEditor() ? this.gifEditor.cutFrames() : this.cut())),
+          () => this.inGifEditor() || sel());
+        A("copy", tr("&Copiar"), "edit-copy", "Ctrl+C", c(() => (this.inGifEditor() ? this.gifEditor.copyFrames() : this.copy(false))), has);
         A("copyMerged", tr("Copiar co&mbinado"), "edit-copy-merged", "Ctrl+Shift+C", c(() => this.copy(true)), has);
-        A("paste", tr("&Pegar"), "edit-paste", "Ctrl+V", c(() => this.pasteFromClipboard("layer")));
-        A("pasteLayer", tr("Pegar en capa &nueva"), "edit-paste-new-layer", "Ctrl+Shift+V", c(() => this.pasteFromClipboard("newLayer")), has);
+        A("paste", tr("&Pegar"), "edit-paste", "Ctrl+V", c(() => (this.inGifEditor() ? this.gifEditor.pasteFrames() : this.pasteFromClipboard("layer"))));
+        A("pasteLayer", tr("Pegar en capa &nueva"), "edit-paste-new-layer", "Ctrl+Shift+V",
+          c(() => (this.inGifEditor() ? this.gifEditor.pasteFrames() : this.pasteFromClipboard("newLayer"))), has);
         A("pasteImage", tr("Pegar en una &imagen nueva"), "edit-paste-new-image", "Ctrl+Alt+V", c(() => this.pasteFromClipboard("newImage")));
         A("copySelection", tr("Copiar &selección"), "edit-copy-selection", "Ctrl+Alt+Shift+C", c(() => this.copySelection()), sel);
         for (const [mode, text, key] of [[SelectionMode.Replace, tr("&Reemplazar"), "Ctrl+Alt+Shift+V"], [SelectionMode.Union, tr("&Sumar (unión)")],
@@ -1089,6 +1322,9 @@ export class App extends EventTarget {
         A("growSel", tr("A&mpliar la selección..."), "zoom-in", null, c(() => this.reshapeSelection("grow")), sel);
         A("shrinkSel", tr("&Reducir la selección..."), "zoom-out", null, c(() => this.reshapeSelection("shrink")), sel);
         A("featherSel", tr("&Difuminar la selección..."), "effect-gaussianblur", null, c(() => this.reshapeSelection("feather")), sel);
+        // Crear formas propias: se dibuja la figura (con el lazo, o con el pincel y la varita mágica) y
+        // su contorno queda en Formas personalizadas.
+        A("selectionShape", tr("Guardar la selección como &forma..."), "shapes", null, c(() => this.saveSelectionAsShape()), sel);
         A("eraseSel", tr("&Borrar la selección"), "edit-erase-selection", "Del", c(() => this.eraseSelection()), sel);
         A("fillSel", tr("&Rellenar la selección"), "edit-fill-selection", "Backspace", c(() => this.fillSelection()), sel);
         A("invertSel", tr("&Invertir la selección"), "edit-select-invert", "Ctrl+I", c(() => this.invertSelection()), has);
@@ -1100,6 +1336,11 @@ export class App extends EventTarget {
         A("zoomFit", tr("&Zum a ventana"), "zoom-fit-best", "Ctrl+B", () => this.view.toggleZoomToWindow(), has);
         A("zoomSel", tr("Zum a &selección"), "zoom-select", "Ctrl+Shift+B", () => this.view.zoomToRect(this.doc.selection.bounds()), sel);
         A("actualSize", tr("&Tamaño real"), "zoom-original", "Ctrl+0", () => this.view.setZoom(1), has);
+        // Girar la vista (solo se ve girada, como con dos dedos en el teléfono); también con Alt + rueda.
+        const turn = (deg) => this.view.setRotation(Math.round(((this.view.rotation * 180) / Math.PI + deg) / 15) * 15 * (Math.PI / 180));
+        A("rotateViewLeft", tr("Girar la vista a la iz&quierda"), "object-rotate-left", "Ctrl+Alt+ArrowLeft", () => turn(-15), has);
+        A("rotateViewRight", tr("Girar la vista a la de&recha"), "object-rotate-right", "Ctrl+Alt+ArrowRight", () => turn(15), has);
+        A("rotateViewReset", tr("Vista sin &girar"), "image-rotate-180", "Ctrl+Alt+ArrowUp", () => this.view.setRotation(0), () => has() && !!this.view.rotation);
         A("pixelGrid", tr("Cuadrícula de &píxeles"), "view-grid", "Ctrl+'", () => {
             this.view.pixelGrid = !this.view.pixelGrid;
             this.view.update();
@@ -1136,6 +1377,9 @@ export class App extends EventTarget {
         A("duplicateLayer", tr("&Duplicar la capa"), "layer-duplicate", "Ctrl+Shift+D", c(() => this.duplicateLayer()), has);
         A("mergeDown", tr("&Combinar capa con la inferior"), "layer-merge-down", "Ctrl+M", c(() => this.mergeDown()), notBottom);
         A("toggleLayer", tr("Alternar &visibilidad de capa"), "layer-visible-on", "Ctrl+,", c(() => this.toggleLayerVisibility(this.doc.active)), has);
+        // Alpha-Lock (como Ibis Paint, FireAlpaca o Krita): pintar solo cambia el color de lo que ya hay.
+        A("alphaLock", tr("&Bloquear la transparencia"), "object-locked", null, c(() => this.toggleAlphaLock()), has,
+          () => !!this.doc?.layers[this.doc.active]?.alphaLock);
         A("importLayer", tr("&Importar desde archivo..."), "layer-import", null, c(() => this.importLayer()), has);
         A("flipLayerH", tr("Voltear &horizontalmente"), "layer-flip-horizontal", null, c(() => this.transformLayer("flipH")), has);
         A("flipLayerV", tr("Voltear &verticalmente"), "layer-flip-vertical", null, c(() => this.transformLayer("flipV")), has);
@@ -1187,12 +1431,12 @@ export class App extends EventTarget {
                                                       { text: tr("Pegar s&elección"), icon: "edit-paste-selection", enabled: !!this.doc,
                                                         submenu: () => Object.values(SelectionMode).map((m) => a(`pasteSelection-${m}`)) },
                                                       "-", a("eraseSel"), a("fillSel"), a("invertSel"), a("selectAll"), a("deselect"), "-",
-                                                      a("growSel"), a("shrinkSel"), a("featherSel")] },
-            { title: tr("&Ver"), entries: () => [a("zoomIn"), a("zoomOut"), a("zoomFit"), a("zoomSel"), a("actualSize"), "-", a("pixelGrid"), a("rulers"), "-",
-                                                  a("unit0"), a("unit1"), a("unit2"), "-", a("fullscreen")] },
+                                                      a("growSel"), a("shrinkSel"), a("featherSel"), a("selectionShape")] },
+            { title: tr("&Ver"), entries: () => [a("zoomIn"), a("zoomOut"), a("zoomFit"), a("zoomSel"), a("actualSize"), "-", a("rotateViewLeft"), a("rotateViewRight"),
+                                                  a("rotateViewReset"), "-", a("pixelGrid"), a("rulers"), "-", a("unit0"), a("unit1"), a("unit2"), "-", a("fullscreen")] },
             { title: tr("&Imagen"), entries: () => [a("crop"), a("resize"), a("canvasSize"), "-", a("flipH"), a("flipV"), "-", a("rotCW"), a("rotCCW"),
                                                      a("rot180"), "-", a("colorProfile"), a("animation"), "-", a("flatten")] },
-            { id: "layers", title: tr("&Capas"), entries: () => [a("addLayer"), a("deleteLayer"), a("duplicateLayer"), a("mergeDown"), a("toggleLayer"), "-",
+            { id: "layers", title: tr("&Capas"), entries: () => [a("addLayer"), a("deleteLayer"), a("duplicateLayer"), a("mergeDown"), a("toggleLayer"), a("alphaLock"), "-",
                                                     a("importLayer"), "-", a("flipLayerH"), a("flipLayerV"), a("rotateLayer180"), a("rotateZoom"), "-", a("layerTop"),
                                                     a("layerAbove"), a("layerBelow"), a("layerBottom"), "-", a("layerToTop"), a("layerUp"),
                                                     a("layerDown"), a("layerToBottom"), "-", a("layerProps")] },
@@ -1276,10 +1520,23 @@ export class App extends EventTarget {
                         popupMenu([this.actions.get("save"), this.actions.get("saveAs"), "-", this.actions.get("saveAll"), this.actions.get("saveAllAs")],
                                   r.left, r.bottom + 1);
                     });
-                    const sync = () => (arrow.disabled = !this.actions.get("save").isEnabled());
+                    // En Kaint.APK y las pantallas táctiles (sin el modo teléfono, que ya tiene el suyo):
+                    // Guardar y su flecha son un solo botón con todas las opciones de guardado.
+                    const merged = el("button", { className: "tbutton touch-save", type: "button", title: tr("Guardar") },
+                                      [icon("document-save", 16), el("span", { className: "arrow", textContent: "▾" })]);
+                    merged.addEventListener("click", () => {
+                        const r = merged.getBoundingClientRect();
+                        popupMenu([this.actions.get("save"), this.actions.get("saveAs"), "-", this.actions.get("saveAll"), this.actions.get("saveAllAs")],
+                                  r.left, r.bottom + 1);
+                    });
+                    const sync = () => {
+                        arrow.disabled = !this.actions.get("save").isEnabled();
+                        merged.disabled = arrow.disabled;
+                    };
                     window.addEventListener("kaint-update", sync);
                     sync();
                     bar.appendChild(arrow);
+                    bar.appendChild(merged);
                 }
                 // En el teléfono, junto a Anular la selección, la papelera: borra la selección como
                 // Supr, que el teléfono no tiene (ocupa el sitio de Reglas, que ahí no se ve).
@@ -1314,7 +1571,7 @@ export class App extends EventTarget {
             tools: new FloatingPanel(ws, "tools", tr("Herramientas"), toolsPanel(this), { corner: "tl", onClose: closed }),
             history: new FloatingPanel(ws, "history", tr("Historial"), historyPanel(this), { corner: "tr", size: { w: 210, h: 240 }, onClose: closed }),
             layers: new FloatingPanel(ws, "layers", tr("Capas"), layersPanel(this, ["addLayer", "deleteLayer", "duplicateLayer", "mergeDown",
-                                                                                         "layerUp", "layerDown", "layerProps"]),
+                                                                                         "layerUp", "layerDown", "alphaLock", "layerProps"]),
                                       { corner: "br", size: { w: 230, h: 260 }, onClose: closed }),
             colors: new FloatingPanel(ws, "colors", tr("Colores"), colorsPanel(this), { corner: "bl", onClose: closed }),
         };
@@ -1335,16 +1592,23 @@ export class App extends EventTarget {
 
     createCornerButtons() {
         const box = document.getElementById("corner-buttons");
+        // Con el aspecto de Paint.NET, sus iconos (el martillo, el reloj, las hojas, la rueda, el
+        // engranaje y la ayuda, con el contorno blanco grueso); con el de Kaint, los de siempre (CSS).
+        const pdn = (b, name) => {
+            b.classList.add("pdn-icon-button");
+            b.append(el("img", { className: "pdn-corner", src: pdnCornerIcon(name), alt: "", draggable: false }));
+            return b;
+        };
         for (const id of ["tools", "history", "layers", "colors"]) {
             const b = this.actionButton(id);
             b.dataset.action = id;
-            box.appendChild(b);
+            box.appendChild(pdn(b, id));
         }
         box.appendChild(el("span", { className: "gap" }));
-        box.appendChild(this.actionButton("settings"));
+        box.appendChild(pdn(this.actionButton("settings"), "settings"));
         // Ayuda, como la de paint.js: documentación y web; donar, foro, tutoriales, complementos y
         // comentarios; acerca de.
-        const help = el("button", { className: "tbutton", title: tr("Ayuda") }, [icon("help-contents", 16)]);
+        const help = pdn(el("button", { className: "tbutton", title: tr("Ayuda") }, [icon("help-contents", 16)]), "help");
         help.addEventListener("click", () => {
             const r = help.getBoundingClientRect();
             const a = (id) => this.actions.get(id);
@@ -1390,7 +1654,9 @@ export class App extends EventTarget {
         // Avance de la vista previa de un efecto (como la barra de Kaint): solo mientras calcula.
         this.effectProgress = el("progress", { className: "effect-progress", max: 1, value: 0 });
         this.effectProgress.hidden = true;
-        bar.append(this.hintIcon, this.hintLabel, this.effectProgress, item("status-selection", this.selLabel, tr("Tamaño de la selección")),
+        // En el editor de GIF solo su icono y su nombre (lo demás es del lienzo; ver la hoja de estilo).
+        const gifStatus = el("span", { className: "gif-status" }, [icon("media-playback-start", 16), tr("Editor de GIF")]);
+        bar.append(gifStatus, this.hintIcon, this.hintLabel, this.effectProgress, item("status-selection", this.selLabel, tr("Tamaño de la selección")),
                    item("status-cursor", this.posLabel, tr("Posición del cursor"), "cursor-position"), this.createUnitButton(),
                    this.zoomBox, presets, this.zoomFitButton = this.actionButton("zoomFit"), this.actionButton("zoomOut"), this.zoomSlider,
                    this.actionButton("zoomIn"));
@@ -1519,6 +1785,18 @@ export class App extends EventTarget {
             const typing = target.matches?.("input, select, textarea") && target.id !== "view";
             if (typing)
                 return;
+            // En el editor de GIF, las teclas del lienzo (herramientas, selección, zum) no hacen nada:
+            // antes editaban el lienzo oculto y, al volver, quedaba una capa o un pegado de más.
+            if (this.inGifEditor()) {
+                const combo = keyCombo(e);
+                const action = combo && [...this.actions.values()].find((a) => a.shortcuts.includes(combo));
+                if (action && !GifBlockedActions.has(action.id)) {
+                    e.preventDefault();
+                    action.trigger();
+                    updateActions();
+                }
+                return;
+            }
             const tool = this.tools.current;
             if (!this.view.spaceDown && this.view.nudgePointer(e)) {
                 e.preventDefault();
@@ -1575,6 +1853,53 @@ export class App extends EventTarget {
                 this.view.updateCursor();
             }
         });
+    }
+
+    // Los botones de la ventana en la barra de título simulada (como los de Kaint para el
+    // escritorio, con el estilo del tema): maximizar pasa a pantalla completa y cerrar solo sale en
+    // la aplicación instalada (una pestaña del navegador no se puede cerrar desde la página).
+    installCaptionButtons() {
+        const max = el("button", { className: "caption-button max", type: "button", title: tr("Pantalla completa") });
+        max.addEventListener("click", () => {
+            if (document.fullscreenElement)
+                document.exitFullscreen?.();
+            else
+                document.documentElement.requestFullscreen?.().catch(() => {});
+        });
+        const close = el("button", { className: "caption-button close", type: "button", title: tr("Cerrar") });
+        close.addEventListener("click", () => window.close());
+        const standalone = () => matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: window-controls-overlay)").matches;
+        const sync = () => {
+            max.classList.toggle("restore", !!document.fullscreenElement);
+            max.title = document.fullscreenElement ? tr("Salir de la pantalla completa") : tr("Pantalla completa");
+            max.hidden = !document.documentElement.requestFullscreen;
+            close.hidden = !standalone();
+        };
+        document.addEventListener("fullscreenchange", sync);
+        sync();
+        document.getElementById("top-row").append(el("div", { className: "caption-buttons" }, [max, close]));
+    }
+
+    // Guarda el contorno de la selección como una forma personalizada (para dibujarla con Formas).
+    async saveSelectionAsShape() {
+        const sel = this.doc?.selection;
+        if (!sel || sel.isEmpty())
+            return;
+        const name = (await promptText(tr("Guardar como forma"), tr("Nombre de la forma:"), tr("Mi forma")))?.trim();
+        if (!name)
+            return;
+        const polygons = sel.rect
+            ? [[{ x: sel.rect.x, y: sel.rect.y }, { x: sel.rect.x + sel.rect.w, y: sel.rect.y }, { x: sel.rect.x + sel.rect.w, y: sel.rect.y + sel.rect.h },
+                { x: sel.rect.x, y: sel.rect.y + sel.rect.h }]]
+            : maskOutline(sel.mask, sel.width, sel.height);
+        if (!polygons.length)
+            return;
+        try {
+            CustomShapes.addMarkup(name, polygonsToMarkup(polygons));
+            this.showHint(tr("Forma «%1» guardada: está en la herramienta Formas, entre las personalizadas.", name));
+        } catch (e) {
+            await message(tr("Guardar como forma"), String(e?.message || e), "dialog-warning");
+        }
     }
 
     // --- Historial ---------------------------------------------------------------------------
@@ -1980,6 +2305,9 @@ export class App extends EventTarget {
         doc.fileHandle = handle;
         doc.fileName = name;
         doc.markSaved();
+        // Kaint.APK: también en las imágenes recientes de la bienvenida.
+        if (window.KaintAndroid)
+            import("./Welcome.js").then(({ Recents }) => Recents.remember(doc));
         // (La pestaña, sin la estrella de los cambios y con el nombre nuevo, al momento.)
         this.updateTab(doc, true);
         this.rebuildTabs();
@@ -2004,6 +2332,12 @@ export class App extends EventTarget {
             if (dialogOpen() || e.target.matches?.("input, textarea"))
                 return;
             const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+            if (this.inGifEditor()) {
+                // Ctrl+V en el editor de GIF: fotogramas (los copiados en él o la imagen que traiga).
+                e.preventDefault();
+                this.gifEditor.pasteFrames(item ? await createImageBitmap(item.getAsFile()) : null);
+                return;
+            }
             if (!item)
                 return;
             e.preventDefault();
@@ -2030,6 +2364,7 @@ export class App extends EventTarget {
     async copy(merged) {
         const canvas = this.selectedPixels(merged);
         this.clipboard = canvas;
+        forgetCopiedFrames();
         // Como Kaint: se recuerda dónde estaba lo copiado (para pegarlo en el mismo sitio) y una
         // firma de la imagen (para saber si lo que se pega es esta copia).
         const b = this.doc.selection.isEmpty() ? null : this.doc.selection.bounds();
@@ -2144,6 +2479,10 @@ export class App extends EventTarget {
         layer.ctx.drawImage(sel.clipCanvas(AppState.selectionAntialias()), 0, 0);
         layer.ctx.restore();
         const after = layer.ctx.getImageData(r.x, r.y, r.w, r.h);
+        // Alpha-Lock: borrar no cambia el alfa, así que con la transparencia bloqueada no borra nada
+        // (antes borraba igual).
+        if (layer.alphaLock)
+            after.data.set(before.data);
         const none = Selection.none(doc.width, doc.height);
         const apply = (data, s) => {
             layer.ctx.putImageData(data, r.x, r.y);
@@ -2465,6 +2804,17 @@ export class App extends EventTarget {
     }
 
     // Ctrl+clic en la casilla: solo esa capa visible (o todas otra vez).
+    toggleAlphaLock() {
+        const doc = this.doc, layer = doc?.layers[doc.active];
+        if (!layer)
+            return;
+        const before = doc.layerState();
+        layer.alphaLock = !layer.alphaLock;
+        doc.layersChanged();
+        doc.pushLayers(before, layer.alphaLock ? tr("Bloquear la transparencia") : tr("Desbloquear la transparencia"), "object-locked");
+        this.updateActions?.();
+    }
+
     toggleLayerVisibility(index, solo = false) {
         const doc = this.doc, before = doc.layerState(), layer = doc.layers[index];
         if (solo) {

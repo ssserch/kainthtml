@@ -463,7 +463,9 @@ export function toolsPanel(app) {
 
 // --- Historial ----------------------------------------------------------------------------
 
-export function historyPanel(app) {
+// 'filter': "image" (el de la ventana Historial: sin los pasos del editor de GIF) o "gif" (el del
+// editor de GIF: solo los suyos). El primero (la imagen nueva o abierta) sale en los dos.
+export function historyPanel(app, filter = "image") {
     const list = el("div", { className: "list history-list" });
     // Una fila por paso, que se reutiliza: antes la lista se rehacía entera (con todos sus iconos) en
     // cada paso, y con un historial largo cada trazo iba más lento.
@@ -487,6 +489,7 @@ export function historyPanel(app) {
                 row.lastChild.textContent = step.name;
             row.classList.toggle("selected", i === doc.history.index);
             row.classList.toggle("undone", i > doc.history.index);
+            row.hidden = i > 0 && !!step.gif !== (filter === "gif");
             return row;
         });
         if (wanted.length !== list.children.length || wanted.some((r, i) => list.children[i] !== r))
@@ -533,15 +536,20 @@ export function historyPanel(app) {
 export function layersPanel(app, actionIds) {
     const list = el("div", { className: "list layer-list" });
     const dropLine = el("div", { className: "drop-line", style: { display: "none" } });
-    let lastDoc = null;
+    let lastDoc = null, glideFrom = null;
     const thumbs = new Map();
     const refresh = () => {
         const doc = app.doc;
         // Posiciones anteriores (para deslizar las filas que cambian de sitio).
-        const before = new Map();
-        if (doc && doc === lastDoc)
+        let before = new Map();
+        if (glideFrom && doc === lastDoc) {
+            // La capa que se soltó: se desliza desde donde se soltó hasta su sitio (las demás ya están).
+            before = glideFrom;
+        } else if (doc && doc === lastDoc) {
             for (const row of list.querySelectorAll(".row"))
                 before.set(row.dataset.key, row.offsetTop);
+        }
+        glideFrom = null;
         lastDoc = doc;
         list.replaceChildren(dropLine);
         if (!doc)
@@ -552,9 +560,12 @@ export function layersPanel(app, actionIds) {
             const check = el("input", { type: "checkbox", checked: layer.visible, title: tr("Visible") });
             check.addEventListener("pointerdown", (e) => e.stopPropagation());
             check.addEventListener("change", (e) => app.toggleLayerVisibility(i, e.ctrlKey));
+            // Con la transparencia bloqueada, un candado junto a la casilla.
+            const lock = layer.alphaLock ? el("span", { className: "alpha-lock", title: tr("Transparencia bloqueada") },
+                                              [icon("object-locked", 16)]) : null;
             const row = el("div", { className: "row" + (i === doc.active ? " selected" : ""), dataset: { key: String(layer.id) },
                                     title: tr("%1\nOpacidad: %2 · Fusión: %3", layer.name, layer.opacity, layer.blend) },
-                           [thumbBox, el("span", { className: "name", textContent: layer.name }), check]);
+                           [thumbBox, el("span", { className: "name", textContent: layer.name }), lock, check].filter(Boolean));
             row.layer = layer;
             row.index = i;
             row.addEventListener("dblclick", () => app.layerProperties());
@@ -667,10 +678,24 @@ export function layersPanel(app, actionIds) {
         if (drag?.touch && drag.ready)
             e.preventDefault();
     }, { passive: false });
-    // Mantener pulsado no abre el menú del navegador.
+    // Mantener pulsado no abre el menú del navegador. El clic derecho en una capa la elige y abre lo de
+    // los botones (también el candado, que de fábrica no está entre ellos).
     list.addEventListener("contextmenu", (e) => {
-        if (drag?.touch)
-            e.preventDefault();
+        e.preventDefault();
+        if (drag?.touch || !app.doc)
+            return;
+        const row = e.target.closest?.(".row");
+        if (row && row.index !== undefined)
+            app.doc.setActiveIndex(row.index);
+        const entries = [];
+        for (const id of actionIds) {
+            if (id === "alphaLock" || id === "layerProps")
+                entries.push("-");
+            const a = app.actions.get(id);
+            if (a)
+                entries.push(a);
+        }
+        popupMenu(entries, e.clientX, e.clientY);
     });
     list.addEventListener("pointercancel", () => endDrag());
     const dragTo = (y) => {
@@ -734,18 +759,28 @@ export function layersPanel(app, actionIds) {
         if (!drag)
             return;
         const { row, from, slot, moving, live } = drag;
+        const glideTop = row.offsetTop + Number(row.dataset.shift || 0);
         endDrag();
         if (!moving || slot === from)
             return;
-        // Las filas ya se ven en su sitio nuevo: al rehacer la lista no se deslizan.
+        // Las filas ya se ven en su sitio nuevo: al rehacer la lista solo se desliza la soltada, desde
+        // donde se soltó (como la tira de imágenes de arriba).
         if (live)
-            lastDoc = null;
+            glideFrom = new Map([[row.dataset.key, glideTop]]);
         const layers = app.doc.layers.length;
         app.moveLayerTo(row.index, layers - 1 - slot);
     });
     const buttons = el("div", { className: "panel-buttons" });
-    for (const id of actionIds)
-        buttons.appendChild(app.actionButton(id));
+    for (const id of actionIds) {
+        const b = app.actionButton(id);
+        // El candado, solo si se pide (Configuración); si no, en el clic derecho de cada capa.
+        if (id === "alphaLock") {
+            const sync = () => (b.style.display = Settings.get("layerLockButton") ? "" : "none");
+            sync();
+            window.addEventListener("kaint-settings", sync);
+        }
+        buttons.appendChild(b);
+    }
     return el("div", { style: { display: "flex", flexDirection: "column", flex: "1", minHeight: "0" } }, [list, buttons]);
 }
 

@@ -1102,6 +1102,387 @@ check(misc.light === 200 && misc.dark === 150 && misc.classic && misc.custom && 
           `formas personalizadas (${JSON.stringify(custom)})`);
 }
 
+// Alpha-Lock: con la transparencia bloqueada, un cambio solo pinta lo que ya tenía alfa; se guarda
+// en el .ora.
+{
+    const r = await page.evaluate(async () => {
+        const { Document, Layer } = await import("./js/core/Document.js");
+        const { encode, openFile, SaveFormats } = await import("./js/core/ImageIO.js");
+        const doc = new Document(20, 10, { background: null });
+        const layer = doc.layers[0];
+        layer.ctx.fillStyle = "#ff0000";
+        layer.ctx.fillRect(0, 0, 10, 10);
+        layer.alphaLock = true;
+        const before = layer.ctx.getImageData(0, 0, 20, 10);
+        layer.ctx.fillStyle = "#0000ff";
+        layer.ctx.fillRect(0, 0, 20, 10);
+        doc.pushPixels(layer, { x: 0, y: 0, w: 20, h: 10 }, before, "Rellenar", "edit-fill");
+        const px = (x, y) => [...layer.ctx.getImageData(x, y, 1, 1).data].join(",");
+        const ora = await openFile(new File([await encode(doc, SaveFormats.find((f) => f.ext === "ora"))], "bloqueada.ora"));
+        return { inside: px(5, 5), outside: px(15, 5), ora: ora.layers[0].alphaLock };
+    });
+    check(r.inside === "0,0,255,255" && r.outside.endsWith(",0") && r.ora === true, `Alpha-Lock (${JSON.stringify(r)})`);
+}
+
+// Editor de GIF: puntos clave (Motion.js, el mismo JSON que Kaint), copiar y pegar fotogramas, la
+// reproducción sin tocar la capa activa y las teclas del lienzo desactivadas.
+{
+    const model = await page.evaluate(async () => {
+        const Motion = await import("./js/core/Motion.js");
+        const clip = Motion.emptyClip();
+        Motion.setKey(Motion.editTrack(clip, "x"), 0, 0);
+        Motion.setKey(Motion.editTrack(clip, "x"), 100, 50);
+        const linear = Motion.sample(clip, 50).x;
+        Motion.setInterp(clip, 0, Motion.Interp.Freeze);
+        const freeze = Motion.sample(clip, 50).x;
+        Motion.setInterp(clip, 0, Motion.Interp.Linear);
+        Motion.setEase(clip, 0, "out", true);
+        const easeOut = Motion.sample(clip, 50).x;
+        const source = document.createElement("canvas");
+        source.width = 10;
+        source.height = 10;
+        const parts = Motion.expand(source, clip, 200);
+        return { linear, freeze, easeOut, parts: parts.length, total: parts.reduce((a, p) => a + p.delay, 0) };
+    });
+    check(model.linear === 25 && model.freeze === 0 && model.easeOut < 25 && model.parts === 4 && model.total === 200,
+          `modelo de puntos clave (${JSON.stringify(model)})`);
+
+    const gif = await page.evaluate(async () => {
+        const { Document, Layer } = await import("./js/core/Document.js");
+        const { animationFrames } = await import("./js/core/ImageIO.js");
+        const k = window.kaint, doc = new Document(40, 30, { background: null });
+        doc.layers[0].name = "Fotograma 1 (100ms)";
+        for (const [i, color] of [[2, "#00ff00"], [3, "#0000ff"]]) {
+            const l = new Layer(40, 30, `Fotograma ${i} (100ms)`);
+            l.ctx.fillStyle = color;
+            l.ctx.fillRect(0, 0, 40, 30);
+            doc.layers.push(l);
+        }
+        doc.layers[0].ctx.fillStyle = "#ff0000";
+        doc.layers[0].ctx.fillRect(0, 0, 40, 30);
+        k.addDocument(doc);
+        k.toggleGifEditor(true);
+        const ge = k.gifEditor, r = {};
+        ge.select(0);
+        // Ctrl+C y Ctrl+V: un fotograma más, detrás del elegido.
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }));
+        await ge.pasteFrames(null);
+        r.afterPaste = doc.layers.map((l) => l.name.replace(/Fotograma /, "")).join("|");
+        r.pastedRed = [...doc.layers[1].ctx.getImageData(5, 5, 1, 1).data].join(",");
+        // Varios a la vez: Ctrl+A y Ctrl+D duplican los cuatro.
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true }));
+        r.selected = ge.selectedFrames().length;
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "d", ctrlKey: true, bubbles: true }));
+        r.afterDup = doc.layers.length;
+        k.undo();
+        k.undo();
+        r.afterUndo = doc.layers.length;
+        // Las teclas de las herramientas no hacen nada aquí.
+        const tool = k.tools.current?.id;
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true }));
+        r.tool = k.tools.current?.id === tool;
+        // Puntos clave: el rombo pone uno al comienzo, cambiar X en otro momento pone otro.
+        ge.select(0);
+        ge.toggleKey("x");
+        ge.seekLocal(80);
+        ge.valueEdited("x", 10);
+        r.keys = JSON.stringify(doc.layers[0].motion.tracks.x.keys);
+        r.diamonds = ge.keyLane.querySelectorAll(".gif-key").length;
+        // Llevar el rombo más allá del final alarga el fotograma.
+        ge.moveKeyTime(80, 200);
+        r.name = doc.layers[0].name;
+        r.frames = animationFrames(doc, 100).length;
+        r.graph = ge.graph.width > 0;
+        // Reproducir no cambia la capa activa.
+        let changes = 0;
+        const count = () => changes++;
+        doc.addEventListener("active", count);
+        ge.seek(0);
+        ge.togglePlay();
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        r.playingChanges = changes;
+        ge.stop();
+        doc.removeEventListener("active", count);
+        r.activeAfterStop = doc.active === ge.frameAt(ge.time);
+        // Convertir la animación en fotogramas.
+        ge.select(0);
+        const before = doc.layers.length;
+        ge.bakeMotion(0);
+        r.baked = doc.layers.length - before;
+        k.undo();
+        k.toggleGifEditor(false);
+        r.layers = doc.layers.length;
+        r.motionKept = !!doc.layers[0].motion;
+        return r;
+    });
+    check(gif.afterPaste === "1 (100ms)|1 (100ms)|2 (100ms)|3 (100ms)" && gif.pastedRed === "255,0,0,255" && gif.selected === 4 && gif.afterDup === 8
+          && gif.afterUndo === 3 && gif.tool && gif.keys === '[{"t":0,"v":0},{"t":80,"v":10}]' && gif.diamonds === 2 && gif.name === "Fotograma 1 (210ms)"
+          && gif.frames === 6 && gif.graph && gif.playingChanges === 0 && gif.activeAfterStop && gif.baked === 3 && gif.layers === 3 && gif.motionKept,
+          `editor de GIF con puntos clave (${JSON.stringify(gif)})`);
+}
+
+// Pincel avanzado (Configuración > Herramientas): flujo, punta cuadrada, entrada y salida en punta,
+// estabilizador y opacidad por presión; el botón «Avanzado…» y los deslizadores al lado del lienzo.
+{
+    const r = await page.evaluate(async () => {
+        const { Document } = await import("./js/core/Document.js");
+        const { Stroke } = await import("./js/tools/Stroke.js");
+        const doc = new Document(220, 60, { background: null });
+        const run = (advanced, pressure = 1) => {
+            const layer = doc.layers[0];
+            layer.ctx.clearRect(0, 0, 220, 60);
+            const s = new Stroke(doc, layer, { mode: "paint", color: { r: 0, g: 0, b: 0, a: 255 }, hardness: 100, spacing: 15, advanced });
+            for (let x = 20; x <= 180; x += 4)
+                s.lineTo(x, 30, 20, pressure);
+            s.commit("Pincel", "paintbrush");
+            const a = (x, y) => layer.ctx.getImageData(x, y, 1, 1).data[3];
+            return { mid: a(100, 30), start: a(22, 37), end: a(178, 37), corner: a(188, 38), tip: a(180, 30) };
+        };
+        return { plain: run(null), flow: run({ flow: 0.3 }), taper: run({ taperIn: 60, taperOut: 60 }), square: run({ tipShape: 1 }),
+                 stable: run({ stabilizer: 12 }), pressure: run({ pressureOpacity: true, flow: 0.5 }, 0.2) };
+    });
+    check(r.plain.mid === 255 && r.flow.mid < 250 && r.flow.mid > 100 && r.plain.start > 0 && r.taper.start === 0 && r.taper.end === 0
+          && r.plain.corner === 0 && r.square.corner > 0 && r.stable.tip > 0 && r.pressure.mid < r.flow.mid,
+          `trazo del pincel avanzado (${JSON.stringify(r)})`);
+
+    await tool("paintbrush");
+    const ui = await page.evaluate(async () => {
+        const { AppState } = await import("./js/AppState.js");
+        const button = () => [...document.querySelectorAll("#tool-options button")].find((b) => b.textContent.includes("Avanzado"));
+        const out = { before: !!button() };
+        AppState.updateTools({ advancedBrush: true, sideSliders: true });
+        out.after = !!button();
+        button()?.click();
+        out.panel = document.querySelectorAll(".brush-advanced .barslider").length;
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        out.closed = !document.querySelector(".brush-advanced");
+        const sliders = document.querySelector(".brush-sliders");
+        out.sliders = !!sliders && !sliders.hidden;
+        out.size = sliders?.querySelector(".value")?.textContent;
+        AppState.updateTools({ advancedBrush: false, sideSliders: false });
+        out.gone = !button() && sliders.hidden;
+        return out;
+    });
+    check(!ui.before && ui.after && ui.panel === 12 && ui.closed && ui.sliders && ui.size === String(Math.round(await page.evaluate(async () => (await import("./js/AppState.js")).AppState.tools.brushSize)))
+          && ui.gone, `botón «Avanzado…» y deslizadores laterales (${JSON.stringify(ui)})`);
+}
+
+// Iconos con varias versiones: cada una es una capa («16 × 16», «32 × 32») y se guardan una por capa.
+{
+    const r = await page.evaluate(async () => {
+        const { Document, Layer } = await import("./js/core/Document.js");
+        const { encode, openFile, SaveFormats } = await import("./js/core/ImageIO.js");
+        const doc = new Document(32, 32, { background: null });
+        doc.layers[0].name = "16 × 16";
+        doc.layers[0].ctx.fillStyle = "#ff0000";
+        doc.layers[0].ctx.fillRect(0, 0, 16, 16);
+        const big = new Layer(32, 32, "32 × 32");
+        big.ctx.fillStyle = "#0000ff";
+        big.ctx.fillRect(0, 0, 32, 32);
+        doc.layers.push(big);
+        const blob = await encode(doc, SaveFormats.find((f) => f.ext === "ico"));
+        const back = await openFile(new File([blob], "dos.ico"));
+        const px = (l, x, y) => [...back.layers[l].ctx.getImageData(x, y, 1, 1).data].join(",");
+        return { names: back.layers.map((l) => l.name).join("|"), size: `${back.width}x${back.height}`, small: px(0, 5, 5), outside: px(0, 20, 20),
+                 large: px(1, 20, 20), active: back.active };
+    });
+    check(r.names === "16 × 16|32 × 32" && r.size === "32x32" && r.small === "255,0,0,255" && r.outside.endsWith(",0") && r.large === "0,0,255,255"
+          && r.active === 1, `iconos con sus versiones como capas (${JSON.stringify(r)})`);
+}
+
+// Exportar la animación en otros formatos (PNG animado, WebP animado y MP4) y el peso del GIF.
+{
+    const r = await page.evaluate(async () => {
+        const X = await import("./js/core/AnimExport.js");
+        const frames = [0, 1, 2].map((i) => {
+            const data = new Uint8ClampedArray(30 * 20 * 4);
+            for (let p = 0; p < data.length; p += 4) {
+                data[p] = i * 100; data[p + 1] = 80; data[p + 2] = 200 - i * 50; data[p + 3] = i ? 255 : 128;
+            }
+            return { width: 30, height: 20, data, delay: 100 + i * 20 };
+        });
+        const out = {};
+        const apng = await X.encodeApng(frames, { scale: 2 });
+        const text = String.fromCharCode(...apng.subarray(0, 200));
+        out.apng = text.includes("acTL") && text.includes("IHDR");
+        const bitmap = await createImageBitmap(new Blob([apng], { type: "image/png" }));
+        out.apngSize = `${bitmap.width}x${bitmap.height}`;
+        if (await X.canEncodeWebp()) {
+            const webp = await X.encodeAnimatedWebp(frames);
+            const s = String.fromCharCode(...webp);
+            out.webp = s.startsWith("RIFF") && s.split("ANMF").length - 1 === 3;
+        } else {
+            out.webp = true;
+        }
+        if (X.canEncodeMp4()) {
+            try {
+                const mp4 = await X.encodeMp4(frames, { repeat: 2, scale: 2 });
+                const s = String.fromCharCode(...mp4.subarray(0, 4000));
+                out.mp4 = s.includes("ftyp") && s.includes("moov") && s.includes("avcC");
+            } catch (e) {
+                // (Chromium sin el códec H.264, como el de Playwright: se comprueba en los navegadores.)
+                out.mp4 = /H\.264|codec|support/i.test(String(e?.message || e)) ? "sin H.264" : String(e?.message || e);
+            }
+        } else {
+            out.mp4 = "sin WebCodecs";
+        }
+        // El peso: un GIF abierto en el editor.
+        const { Document, Layer } = await import("./js/core/Document.js");
+        const k = window.kaint, doc = new Document(120, 90, { background: null });
+        doc.layers[0].name = "Fotograma 1 (100ms)";
+        for (let i = 2; i <= 3; i++)
+            doc.layers.push(new Layer(120, 90, `Fotograma ${i} (300ms)`));
+        k.addDocument(doc);
+        k.toggleGifEditor(true);
+        k.gifEditor.sizeKey = null;
+        k.gifEditor.estimateSize();
+        out.meter = k.gifEditor.sizeText.textContent;
+        k.toggleGifEditor(false);
+        return out;
+    });
+    check(r.apng && r.apngSize === "60x40" && r.webp && (r.mp4 === true || r.mp4 === "sin H.264" || r.mp4 === "sin WebCodecs") && /0[.,]7 s/.test(r.meter),
+          `exportar PNG animado, WebP animado y MP4 (${JSON.stringify(r)})`);
+}
+
+// Simetría, formas rápidas y guardar la selección como forma.
+{
+    const r = await page.evaluate(async () => {
+        const { Document } = await import("./js/core/Document.js");
+        const { Stroke } = await import("./js/tools/Stroke.js");
+        const { recognize, maskOutline } = await import("./js/core/QuickShape.js");
+        const { CustomShapes, polygonsToMarkup } = await import("./js/core/CustomShapes.js");
+        const doc = new Document(100, 60, { background: null });
+        const layer = doc.layers[0];
+        const s = new Stroke(doc, layer, { mode: "paint", color: { r: 0, g: 0, b: 255, a: 255 }, hardness: 100, symmetry: 1 });
+        s.lineTo(20, 30, 6);
+        s.lineTo(40, 30, 6);
+        s.commit("Pincel", "paintbrush");
+        const a = (x, y) => layer.ctx.getImageData(x, y, 1, 1).data[3];
+        const out = { mirrored: a(25, 30) === 255 && a(75, 30) === 255 && a(50, 10) === 0 };
+        const circle = [];
+        for (let i = 0; i <= 80; i++) {
+            const t = (2 * Math.PI * i) / 80, w = 1.5 * Math.sin(i * 1.7);
+            circle.push({ x: 100 + (40 + w) * Math.cos(t), y: 100 + (40 + w) * Math.sin(t) });
+        }
+        const line = [];
+        for (let k = 0; k <= 40; k++)
+            line.push({ x: 10 + k * 3, y: 20 + k * 1.5 + (k % 3 === 0 ? 1.2 : 0) });
+        out.circle = recognize(circle).kind;
+        out.line = recognize(line).kind;
+        // El trazo sustituido por la forma: lo de antes se borra.
+        const doc2 = new Document(200, 200, { background: null }), l2 = doc2.layers[0];
+        const st = new Stroke(doc2, l2, { mode: "paint", color: { r: 0, g: 0, b: 0, a: 255 }, hardness: 100 });
+        for (const p of circle)
+            st.lineTo(p.x, p.y, 4);
+        st.lineTo(5, 5, 4);
+        st.replaceWith(recognize(circle).points);
+        st.commit("Pincel", "paintbrush");
+        out.replaced = l2.ctx.getImageData(5, 5, 1, 1).data[3] === 0 && l2.ctx.getImageData(140, 100, 1, 1).data[3] > 200;
+        // Una selección en forma de L, guardada como forma.
+        const mask = new Uint8Array(20 * 20);
+        for (let y = 2; y < 18; y++)
+            for (let x = 2; x < 18; x++)
+                if (x < 8 || y > 12)
+                    mask[y * 20 + x] = 255;
+        const polys = maskOutline(mask, 20, 20);
+        out.corners = polys.length === 1 ? polys[0].length - 1 : -1;
+        const before = CustomShapes.all().length;
+        const id = CustomShapes.addMarkup("Mi L", polygonsToMarkup(polys));
+        out.saved = CustomShapes.all().length === before + 1 && CustomShapes.find(id)?.name === "Mi L";
+        CustomShapes.remove([id]);
+        // Los botones en la barra del pincel.
+        window.kaint.tools.select("paintbrush");
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        out.button = !![...document.querySelectorAll("#tool-options button")].find((b) => b.title === "Simetría");
+        return out;
+    });
+    check(r.mirrored && r.circle === "circle" && r.line === "line" && r.replaced && r.corners === 6 && r.saved && r.button,
+          `simetría, formas rápidas y formas propias (${JSON.stringify(r)})`);
+}
+
+// La composición de la vista con las capas de debajo y de encima de la activa ya compuestas es igual
+// que la de siempre (también tras cambiar una capa de debajo y con un modo de fusión encima).
+{
+    const r = await page.evaluate(async () => {
+        const { Document, Layer } = await import("./js/core/Document.js");
+        const k = window.kaint, doc = new Document(64, 48, { background: null });
+        const colors = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff"];
+        doc.layers[0].ctx.fillStyle = "#808080";
+        doc.layers[0].ctx.fillRect(0, 0, 64, 48);
+        colors.forEach((c, i) => {
+            const l = new Layer(64, 48, `C${i}`);
+            l.ctx.fillStyle = c;
+            l.ctx.fillRect(i * 8, i * 6, 30, 20);
+            l.opacity = 160 + i * 20;
+            doc.layers.push(l);
+        });
+        k.addDocument(doc);
+        doc.setActiveIndex(2);
+        const same = () => {
+            const view = k.view;
+            view.updateComposite();
+            const a = doc.compositeCanvas.getContext("2d").getImageData(0, 0, 64, 48).data;
+            const b = doc.flattened().getContext("2d").getImageData(0, 0, 64, 48).data;
+            let worst = 0;
+            for (let i = 0; i < a.length; i++)
+                worst = Math.max(worst, Math.abs(a[i] - b[i]));
+            return worst;
+        };
+        const out = { first: same(), cached: !!k.view.layerCache };
+        doc.layers[1].ctx.fillStyle = "#00ffff";
+        doc.layers[1].ctx.fillRect(10, 10, 20, 20);
+        doc.pixelsChanged(doc.layers[1], { x: 10, y: 10, w: 20, h: 20 });
+        out.below = same();
+        doc.layers[4].blend = "multiply";
+        doc.layersChanged();
+        out.blend = same();
+        doc.activeLayer.ctx.fillStyle = "#000000";
+        doc.activeLayer.ctx.fillRect(0, 0, 5, 5);
+        doc.pixelsChanged(doc.activeLayer, { x: 0, y: 0, w: 5, h: 5 });
+        out.active = same();
+        return out;
+    });
+    check(r.cached && r.first <= 2 && r.below <= 2 && r.blend <= 2 && r.active <= 2, `composición con las capas ya compuestas (${JSON.stringify(r)})`);
+}
+
+// El portugués de Brasil (de Mildanner): los textos de Kaint y los propios de la web.
+{
+    const r = await page.evaluate(async () => {
+        const i18n = await import("./js/i18n.js");
+        const before = i18n.currentLanguage();
+        await i18n.setLanguage("pt-BR");
+        const out = { lang: i18n.currentLanguage(), layer: i18n.tr("Capa"), web: i18n.tr("Pantalla completa"), frames: i18n.tr("Fotograma %1", 3),
+                      symmetry: i18n.tr("Simetría") };
+        await i18n.setLanguage(before);
+        out.back = i18n.currentLanguage() === before;
+        return out;
+    });
+    check(r.lang === "pt-BR" && r.layer === "Camada" && r.web === "Tela cheia" && r.frames === "Quadro 3" && r.symmetry === "Simetria" && r.back,
+          `portugués de Brasil (${JSON.stringify(r)})`);
+}
+
+// El programa personalizado: su nombre en el título y su icono en la pestaña y en la barra de título.
+{
+    const r = await page.evaluate(async () => {
+        const { Settings } = await import("./js/Settings.js");
+        const c = document.createElement("canvas");
+        c.width = c.height = 16;
+        c.getContext("2d").fillRect(0, 0, 16, 16);
+        const icon = c.toDataURL("image/png");
+        Settings.set("programTitle", "Mi Paint");
+        Settings.set("programIcon", icon);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const out = { title: document.title, favicon: document.querySelector('link[rel="icon"]').href === icon,
+                      caption: document.querySelector("#caption-title .caption-icon").src === icon };
+        Settings.set("programTitle", "");
+        Settings.set("programIcon", null);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        out.back = document.title.endsWith("Kaint") && document.querySelector('link[rel="icon"]').href.endsWith("assets/kaint-32.png");
+        return out;
+    });
+    check(r.title.endsWith(" - Mi Paint") && r.favicon && r.caption && r.back, `icono y nombre del programa (${JSON.stringify(r)})`);
+}
+
 // Todas las páginas de Configuración se abren sin errores.
 for (const id of ["interface", "canvas", "tools", "tablet", "performance", "plugins", "updates", "diagnostics", "iconpacks", "fonts", "shapes", "keyboard"]) {
     // Sin esperar al diálogo (se resuelve al cerrarlo).

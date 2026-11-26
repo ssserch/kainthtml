@@ -6,9 +6,10 @@ const defaults = {
     // Las funciones de PhotoCraft (desactivadas por defecto) y los efectos que siguen complementos
     // de BoltBait activados desde Explorar complementos (sus identificadores).
     photocraftExtras: false,
-    // La fila de arriba como la de Kaint para el escritorio: el icono y el título de la imagen (sin
-    // los botones de la ventana), y la tira de imágenes a toda la altura de la fila.
-    fakeTitleBar: true,
+    // La fila de arriba como la de Kaint para el escritorio: el icono y el título de la imagen (con
+    // los botones de la ventana del tema), y la tira de imágenes a toda la altura de la fila. Como
+    // Kaint, activada de fábrica salvo en Windows (ahí la ventana ya tiene la suya).
+    fakeTitleBar: typeof navigator === "undefined" || !/Windows/i.test(navigator.userAgentData?.platform || navigator.userAgent || ""),
     stripFullHeight: true,
     boltBaitEffects: [],
     // Modo colaborativo (Configuración > Colaboración; js/collab/CollabUI.js).
@@ -42,6 +43,8 @@ const defaults = {
     // Capas: al arrastrar una, se mueve en la lista con el ratón; con esto, se queda en su sitio
     // y una línea marca dónde quedará.
     layerDropLine: false,
+    // El candado (bloquear la transparencia) entre los botones de Capas; si no, en su clic derecho.
+    layerLockButton: false,
     // Cursores con la herramienta en miniatura al lado: el puntero del sistema o el de Kaint.
     systemPointer: true,
     // Aspecto de la interfaz: 0, el de Kaint; 1, la recreación de Paint.NET (solo lo visual).
@@ -51,6 +54,7 @@ const defaults = {
     // Subrayar siempre las letras de acceso de los menús (si no, como en Windows, solo con Alt).
     menuMnemonics: false,
     colorScheme: 0, // 0: sistema · 1: claro · 2: oscuro · 4: Windows 98 · 5: personalizado · 6: azul · 7: Windows 7 · 8: XP · 9: 98 ALT · 10: Windows 7 oscuro
+                    // · 11, 12: Windows 8 (oscuro) · 13, 14: Windows 7 Basic (oscuro) · 15-22: Ubuntu, GNOME, Linux Mint y elementary OS (claro y oscuro)
     // Inglés por defecto (como Kaint); el español se elige en la bienvenida o en Configuración.
     language: "en",
     dropShadow: true,
@@ -76,6 +80,9 @@ const defaults = {
     // equipo, ocultas en el teléfono).
     touchRotate: true,
     scrollbars: null,
+    // Y cada una por separado (Configuración > Lienzo).
+    scrollbarH: true,
+    scrollbarV: true,
     // Ventanas flotantes y diálogos: 0, como los de paint.js (Windows 10); 1, compactos. Grosor
     // del borde en píxeles.
     panelStyle: 0,
@@ -129,6 +136,12 @@ const defaults = {
     win7PanelClose: 1,
     // El color de las ventanas de los temas Windows 7 (#rrggbb; vacío, el de siempre).
     win7Glass: "",
+    // El color de las ventanas de los temas Windows 8 (#rrggbb; vacío, el celeste de siempre).
+    win8Color: "",
+    // El programa personalizado: el nombre de la barra de título y el icono (una imagen data:); vacíos,
+    // los de Kaint.
+    programTitle: "",
+    programIcon: null,
     // Teléfono: las ventanas escondidas en las esquinas ("autohide") o flotantes ("windows"), si al
     // sacar una se esconden las que tape (en las esquinas) y el tamaño de cada una en el modo
     // Ventanas (en %).
@@ -143,7 +156,15 @@ const defaults = {
 
 function load() {
     try {
-        return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+        const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+        // 1.2.1: lo de fábrica que antes era otra cosa y quedaba guardado sin haberlo elegido (mover
+        // las capas en la lista al arrastrarlas y las reglas de Paint.NET) pasa a lo de ahora una vez.
+        if (!saved.defaults121) {
+            delete saved.layerDropLine;
+            delete saved.rulerStyle;
+            saved.defaults121 = true;
+        }
+        return { ...defaults, ...saved };
     } catch {
         return { ...defaults };
     }

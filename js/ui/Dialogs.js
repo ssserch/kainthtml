@@ -14,7 +14,8 @@ import { download } from "../core/ImageIO.js";
 import { Plugins } from "../plugins/Plugins.js";
 import { UserFonts } from "../UserFonts.js";
 import { REPOSITORY, VERSION } from "../version.js";
-import { baseColors, ColorRoles, customColors, readDesign, resolveScheme, themeFromJson, themeToJson, Win7WindowColors } from "./Themes.js";
+import { baseColors, ColorRoles, customColors, listedScheme, readDesign, resolveScheme, themeChoices, themeFromJson, themeToJson, Win7WindowColors, Win8DefaultColor,
+         Win8StartColors, Win8WindowColors } from "./Themes.js";
 import { BackgroundAccept, BackgroundDefaults, backgroundAlignment, backgroundType, clearBackground, isVideoFile, loadBackgroundFile, storeBackground } from "./Background.js";
 import { unzip, zip } from "../core/Zip.js";
 import { CustomLanguages, currentCustomLanguage, currentLanguage, plain, tr, trn } from "../i18n.js";
@@ -511,6 +512,11 @@ function sizeEditor(original, dpi, allowPercent, onChange) {
         value: () => ({ w: width.read(), h: height.read() }),
         dpi: () => currentDpi,
         setKeepAspect(on) { keep.input.checked = on; },
+        // El ancho con el foco y su número elegido, para escribir directamente.
+        focusWidth() {
+            width.focus();
+            width.select();
+        },
     };
 }
 
@@ -527,6 +533,8 @@ export async function newImageDialog(width, height, dpi = 96) {
     ]));
     dlg.addButton(tr("Aceptar"), "ok", { isDefault: true });
     dlg.addButton(tr("Cancelar"), null);
+    // Como en Paint.NET: el ancho, elegido, listo para escribir el tamaño.
+    setTimeout(() => size.focusWidth(), 0);
     const r = await dlg.exec();
     return r ? { width: size.value().w, height: size.value().h, background: bg.value, dpi: size.dpi() } : null;
 }
@@ -600,16 +608,20 @@ export async function layerPropertiesDialog(props, onPreview) {
     const dlg = new Dialog(tr("Propiedades de la capa"), { iconName: "layer-properties" });
     const name = el("input", { type: "text", value: props.name });
     const visible = checkbox(tr("Visible"), props.visible);
+    const alphaLock = checkbox(tr("Bloquear la transparencia"), !!props.alphaLock);
+    alphaLock.title = tr("Al pintar, solo cambia el color de lo que ya hay; lo transparente sigue transparente.");
     const blend = select(BlendModes.map((m) => [m, tr(BlendNames[m][0])]), props.blend);
     const opacity = slider(props.opacity, 0, 255, 1);
-    const current = () => ({ name: name.value || props.name, visible: visible.input.checked, blend: blend.value, opacity: opacity.value() });
-    for (const c of [name, visible.input, blend, ...opacity.querySelectorAll("input")])
+    const current = () => ({ name: name.value || props.name, visible: visible.input.checked, blend: blend.value, opacity: opacity.value(),
+                             alphaLock: alphaLock.input.checked });
+    for (const c of [name, visible.input, alphaLock.input, blend, ...opacity.querySelectorAll("input")])
         c.addEventListener("input", () => onPreview(current()));
     dlg.body.appendChild(el("div", { className: "layer-props" }, [
         el("label", { textContent: tr("Nombre") }), name,
         el("label", { textContent: tr("Opacidad") }), opacity,
         el("div", { className: "row" }, [el("label", { textContent: tr("Modo de fusión:") }), blend]),
         visible,
+        alphaLock,
     ]));
     dlg.addButton(tr("Aceptar"), "ok", { isDefault: true });
     dlg.addButton(tr("Cancelar"), null);
@@ -835,14 +847,28 @@ export async function settingsDialog(app = null, startPage = "interface") {
     let show = null;
     const pages = [
         ["interface", "settings-interface", tr("Interfaz de usuario"), async () => {
-            const scheme = select([[0, tr("Seguir al sistema")], [1, tr("Claro")], [2, tr("Oscuro")], [6, tr("Azul")], [7, tr("Windows 7")], [10, tr("Windows 7 oscuro")], [8, tr("Windows XP")], [4, tr("Windows 98")], [9, tr("Windows 98 ALT")], [5, tr("Personalizado")]],
-                                  Settings.get("colorScheme"));
+            const scheme = select(themeChoices(tr),
+                                  listedScheme(Number(Settings.get("colorScheme")) || 0));
             scheme.addEventListener("change", () => {
                 // Los temas de Windows 7 traen los bordes redondeados (se pueden volver a poner rectos).
-                const win7 = (s) => s === 7 || s === 10;
-                if (win7(Number(scheme.value)) && !win7(Number(Settings.get("colorScheme")) || 0))
+                const win7 = (s) => s === 7 || s === 10 || s === 13 || s === 14;
+                const before = Number(Settings.get("colorScheme")) || 0;
+                let chosen = Number(scheme.value);
+                // Con Windows 7 Basic marcado, pasar entre Windows 7 y su oscuro sigue siendo Basic.
+                if (before === 13 || before === 14)
+                    chosen = chosen === 7 ? 13 : chosen === 10 ? 14 : chosen;
+                if (win7(chosen) && !win7(before))
                     Settings.set("windowCorners", 1);
-                Settings.set("colorScheme", Number(scheme.value));
+                Settings.set("colorScheme", chosen);
+            });
+            // Windows 7 Basic: el de Windows 7 (claro u oscuro) con el marco opaco, sin cristal.
+            const win7Basic = checkbox(tr("Windows 7 Basic (sin cristal)"), [13, 14].includes(Number(Settings.get("colorScheme"))));
+            win7Basic.title = tr("El tema básico de Windows 7: los mismos controles con el marco opaco, sin cristal.");
+            win7Basic.style.marginLeft = "20px";
+            win7Basic.input.addEventListener("change", () => {
+                const now = Number(Settings.get("colorScheme")) || 0;
+                const dark = now === 10 || now === 14;
+                Settings.set("colorScheme", win7Basic.input.checked ? (dark ? 14 : 13) : (dark ? 10 : 7));
             });
             const cursors = select([[0, "Kaint"], [1, "Paint.NET"]], Settings.get("cursorStyle"));
             cursors.title = tr("Los de Paint.NET, en pixel art: la cruz con el dibujo de la herramienta.");
@@ -858,7 +884,7 @@ export async function settingsDialog(app = null, startPage = "interface") {
                 scheme.value = "5";
                 await customThemeDialog();
             });
-            const languageOptions = () => [["en", "English"], ["es", "Español"],
+            const languageOptions = () => [["en", "English"], ["es", "Español"], ["pt-BR", "Português (Brasil)"],
                                            ...CustomLanguages.list().map((l) => [`custom:${l.id}`, l.name])];
             const language = select(languageOptions(), Settings.get("language"));
             const reload = el("button", { className: "pushbutton", textContent: tr("Recargar"), style: { visibility: "hidden" } });
@@ -954,9 +980,10 @@ export async function settingsDialog(app = null, startPage = "interface") {
             });
             // Botones de cerrar de las ventanas y los diálogos (la web no tiene barra de título), como
             // los de la barra de título de Kaint. Con los temas Windows 7, XP y 98, «Windows 10» son los suyos.
-            const buttonsStyle = select([[0, tr("Windows 10")], [1, tr("Windows 11")], [2, "macOS"], [3, tr("Windows 7")], [4, tr("Windows XP")], [5, tr("Windows 98")]],
+            const buttonsStyle = select([[0, tr("Windows 10")], [1, tr("Windows 11")], [2, "macOS"], [3, tr("Windows 7")], [7, tr("Windows 8")], [4, tr("Windows XP")],
+                                         [5, tr("Windows 98")], [8, "GNOME"]],
                                         Settings.get("titleButtons") || 0);
-            buttonsStyle.title = tr("El botón de cerrar de las ventanas y los diálogos. Con los temas Windows 7, Windows XP y Windows 98, «Windows 10» usa el del tema.");
+            buttonsStyle.title = tr("El botón de cerrar de las ventanas y los diálogos. Con los temas Windows 7, 8, XP, 98 y los de Linux, «Windows 10» usa el del tema.");
             buttonsStyle.addEventListener("change", () => Settings.set("titleButtons", Number(buttonsStyle.value)));
             // Con los de Windows 7 (elegidos o, con el tema Windows 7, los predeterminados), la forma de
             // la X de las ventanas.
@@ -1014,11 +1041,37 @@ export async function settingsDialog(app = null, startPage = "interface") {
             glassInput.addEventListener("input", () => Settings.set("win7Glass", glassInput.value));
             const themeGlassRow = el("label", { style: { marginLeft: "20px" } }, [tr("Color de las ventanas:"), glassChoice, glassInput]);
             themeGlassRow.title = tr("Como «Color de ventana» de Windows 7: el cristal de los marcos, la franja de los menús y las cabeceras de las ventanas. Solo con los temas Windows 7.");
+            // Windows 8: el color de las ventanas (el marco y las cabeceras), como «Color y apariencia»
+            // de Windows 8: sus colores, los de la pantalla Inicio o uno propio (el único con negro).
+            const win8Value = String(Settings.get("win8Color") || "").toLowerCase();
+            const win8Presets = [...Win8WindowColors, ...Win8StartColors];
+            const win8Choice = select([["", tr("Predeterminado")], ...win8Presets.map(([name, hex]) => [hex, tr(name)]), ["custom", tr("Personalizado")]],
+                                      !win8Value ? "" : win8Presets.some(([, hex]) => hex === win8Value) ? win8Value : "custom");
+            const win8Input = el("input", { type: "color", value: win8Value || Win8DefaultColor });
+            win8Input.hidden = win8Choice.value !== "custom";
+            for (const option of win8Choice.options)
+                if (/^#/.test(option.value)) {
+                    option.style.boxShadow = `inset 14px 0 0 ${option.value}`;
+                    option.style.paddingLeft = "18px";
+                }
+            win8Choice.addEventListener("change", () => {
+                win8Input.hidden = win8Choice.value !== "custom";
+                Settings.set("win8Color", win8Choice.value === "custom" ? win8Input.value : win8Choice.value || null);
+            });
+            win8Input.addEventListener("input", () => Settings.set("win8Color", win8Input.value));
+            const themeWin8Row = el("label", { style: { marginLeft: "20px" } }, [tr("Color de las ventanas:"), win8Choice, win8Input]);
+            themeWin8Row.title = tr("El marco y la barra de título de las ventanas, como en Windows 8. Solo con los temas Windows 8.");
             const syncThemeWin7 = () => {
+                const id = Number(Settings.get("colorScheme")) || 0;
+                win7Basic.style.display = [7, 10, 13, 14].includes(id) ? "" : "none";
+                win7Basic.input.checked = id === 13 || id === 14;
+                themeWin8Row.style.display = resolveScheme(Number(Settings.get("colorScheme")) || 0).win8 ? "" : "none";
                 themeWin7Row.style.display = resolveScheme(Number(Settings.get("colorScheme")) || 0).win7 ? "" : "none";
                 // (También el personalizado con base Windows 7 u oscuro; si en Personalizar… tiene un
                 // cristal propio, manda ese.)
-                themeGlassRow.style.display = resolveScheme(Number(Settings.get("colorScheme")) || 0).win7 ? "" : "none";
+                // (Windows 7 Basic tiene el suyo, opaco.)
+                const resolved = resolveScheme(Number(Settings.get("colorScheme")) || 0);
+                themeGlassRow.style.display = resolved.win7 && !resolved.basic ? "" : "none";
             };
             syncThemeWin7();
             window.addEventListener("kaint-settings", (e) => (e.detail?.key === "colorScheme" || e.detail?.key === "customTheme") && syncThemeWin7());
@@ -1043,10 +1096,55 @@ export async function settingsDialog(app = null, startPage = "interface") {
             const uiFontSize = numberInput(Settings.get("uiFontSize") || 0, 0, 24);
             uiFontSize.style.width = "60px";
             uiFontSize.title = tr("Tamaño de la letra en puntos (Automático: el del sistema o del tema).");
-            uiFontSize.addEventListener("input", () => Settings.set("uiFontSize", uiFontSize.read()));
+            // De 0 (automático) se pasa a 6 y de 6 a 0: menos de 6 puntos no se lee.
+            let lastFontSize = Number(Settings.get("uiFontSize")) || 0;
+            uiFontSize.addEventListener("input", () => {
+                let v = uiFontSize.read();
+                if (v > 0 && v < 6) {
+                    v = lastFontSize >= 6 ? 0 : 6;
+                    uiFontSize.value = v;
+                }
+                lastFontSize = v;
+                Settings.set("uiFontSize", v);
+            });
             // Como el color propio de la barra superior de Kaint en Linux (el de énfasis de Windows).
+            // El programa: el nombre de la barra de título (y de la pestaña) y su icono (Kaint o los propios).
+            const programName = el("input", { type: "text", value: Settings.get("programTitle") || "", placeholder: "Kaint", maxLength: 60,
+                                              style: { width: "180px" }, title: tr("El nombre que sale en la barra de título y en la barra de tareas («imagen.png - Kaint»).") });
+            programName.addEventListener("input", () => Settings.set("programTitle", programName.value.trim()));
+            const programPreview = el("img", { width: 24, height: 24, alt: "", style: { imageRendering: "auto", verticalAlign: "middle" } });
+            const programFile = el("input", { type: "file", accept: "image/*,.ico,.svg", hidden: true });
+            const syncProgram = () => (programPreview.src = Settings.get("programIcon") || "assets/kaint-32.png");
+            syncProgram();
+            programFile.addEventListener("change", async () => {
+                const f = programFile.files?.[0];
+                programFile.value = "";
+                if (!f)
+                    return;
+                try {
+                    // Una copia cuadrada de 256 píxeles como mucho, guardada en el navegador.
+                    const bitmap = await createImageBitmap(f);
+                    const side = Math.min(256, Math.max(bitmap.width, bitmap.height)), scale = side / Math.max(bitmap.width, bitmap.height);
+                    const c = el("canvas", { width: side, height: side }), g = c.getContext("2d");
+                    g.imageSmoothingQuality = "high";
+                    g.drawImage(bitmap, (side - bitmap.width * scale) / 2, (side - bitmap.height * scale) / 2, bitmap.width * scale, bitmap.height * scale);
+                    Settings.set("programIcon", c.toDataURL("image/png"));
+                    syncProgram();
+                } catch {
+                    await message(tr("Icono del programa"), tr("No se pudo abrir «%1».", f.name), "dialog-warning");
+                }
+            });
+            const programIconButton = el("button", { className: "pushbutton", type: "button", title: tr("Elegir el icono de las ventanas (una imagen PNG, JPEG, ICO, SVG...)") }, [programPreview]);
+            programIconButton.addEventListener("click", () => programFile.click());
+            const programReset = button(tr("Restablecer"), tr("El nombre y el icono de Kaint."), () => {
+                Settings.set("programIcon", null);
+                Settings.set("programTitle", "");
+                programName.value = "";
+                syncProgram();
+            });
+            const programRow = el("label", {}, [tr("Programa:"), programIconButton, programName, programReset, programFile]);
             const fakeTitle = check(tr("Mostrar una barra de título como la de Kaint para el escritorio"), "fakeTitleBar",
-                                    tr("Arriba, el icono de Kaint y el título de la imagen, como la barra de título de Kaint (sin los botones de la ventana)."));
+                                    tr("Arriba, el icono de Kaint y el título de la imagen, como la barra de título de Kaint, con los botones de la ventana del tema (maximizar pasa a pantalla completa). De fábrica, desactivada en Windows."));
             const stripFull = check(tr("Las miniaturas de las imágenes ocupan toda la altura de la parte de arriba"), "stripFullHeight",
                                     tr("Como en Paint.NET: el recuadro de la imagen actual y el de la que tiene el puntero llegan hasta arriba. Desactivado, solo la altura de la miniatura."));
             const titleOn = checkbox(tr("Color propio en la barra superior:"), !!Settings.get("titleBarColor"));
@@ -1157,12 +1255,14 @@ export async function settingsDialog(app = null, startPage = "interface") {
                       tr("La selección, el degradado, la línea, el texto y las formas muestran la flecha (o la I) del tema de cursores del escritorio con su icono al lado. Desactivado, la flecha de Kaint.")),
                 check(tr("Al arrastrar una capa, marcar con una línea dónde quedará"), "layerDropLine",
                       tr("Desactivado, la capa se mueve en la lista con el ratón mientras se arrastra.")),
+                check(tr("Mostrar el candado (bloquear la transparencia) en los botones de Capas"), "layerLockButton",
+                      tr("Desactivado, la opción está en el menú del clic derecho de cada capa y en el menú Capas.")),
                 check(tr("Mostrar los botones de ir al principio y al final del historial"), "historyJumpButtons",
                       tr("En la ventana Historial, junto a deshacer y rehacer: vuelven a la imagen original o al último cambio.")),
                 check(tr("Mostrar los colores semitransparentes de la paleta en la vista ampliada de Colores"), "paletteTranslucent",
                       tr("Las filas de abajo de la paleta de fábrica, como en Paint.NET. El blanco con que se rellenan las paletas de menos colores no se muestra nunca.")),
                 el("label", {}, [tr("Tema:"), scheme, customize]),
-                themeWin7Row, themeGlassRow,
+                win7Basic, themeWin7Row, themeGlassRow, themeWin8Row,
                 el("label", {}, [tr("Estilo de la interfaz:"), look]),
                 el("label", {}, [tr("Cursores:"), cursors]),
                 el("label", {}, [tr("Idioma:"), language, reload]),
@@ -1175,6 +1275,7 @@ export async function settingsDialog(app = null, startPage = "interface") {
                 el("label", {}, [tr("Paquete de iconos:"), pack, button(tr("Administrar…"), tr("Añadir o quitar paquetes de iconos."), () => show("iconpacks"))]),
                 // Como en Kaint: la barra de título y las ventanas juntas (botones, bordes y su grosor).
                 heading(tr("Barra de título y ventanas")),
+                programRow,
                 fakeTitle,
                 el("label", {}, [tr("Botones de las ventanas:"), buttonsStyle, win7Shape, buttonsSide]),
                 el("label", {}, [tr("Bordes:"), panelStyle]),
@@ -1220,6 +1321,8 @@ export async function settingsDialog(app = null, startPage = "interface") {
                                  Settings.get("rulerStyle"));
             ruler.addEventListener("change", () => Settings.set("rulerStyle", Number(ruler.value)));
             return [check(tr("Proyectar una sombra bajo el lienzo"), "dropShadow"),
+                    check(tr("Mostrar la barra de desplazamiento horizontal"), "scrollbarH"),
+                    check(tr("Mostrar la barra de desplazamiento vertical"), "scrollbarV"),
                     borderRow(tr("Usar un color personalizado para el fondo del lienzo con los temas claros"), "canvasBorderLight", "#cfcfcf"),
                     borderRow(tr("Usar un color personalizado para el fondo del lienzo con los temas oscuros"), "canvasBorderDark", "#303030"),
                     el("label", {}, [tr("Brillo de tablero de ajedrez de transparencia")]),
@@ -1245,6 +1348,18 @@ export async function settingsDialog(app = null, startPage = "interface") {
                       tr("Con Mover píxeles seleccionados solo queda el icono de mover; con Mover selección desaparecen los tiradores.")),
                 check(tr("Los píxeles pegados o movidos reemplazan a los de debajo, también los transparentes"), "replacePixels",
                       tr("Como en Paint.NET: pegar una imagen con transparencia sobre otra en la misma capa deja ese rectángulo transparente. Desactivado, se mezclan con lo que hay debajo.")),
+                heading(tr("Pincel")),
+                (() => {
+                    // Las opciones avanzadas (AdvancedBrushPanel de Kaint): «Avanzado…» en la barra del
+                    // pincel, la goma y el tampón. Para esta sesión y las siguientes.
+                    const c = checkbox(tr("Opciones avanzadas del pincel (como Ibis Paint y FireAlpaca)"), !!AppState.tools.advancedBrush);
+                    c.title = tr("Punta, flujo, curva de la presión, estabilizador, entrada y salida en punta (líneas de manga), variación al azar y deslizadores de tamaño y opacidad al lado del lienzo.");
+                    c.input.addEventListener("change", () => {
+                        AppState.updateTools({ advancedBrush: c.input.checked });
+                        defaults.updateTools({ advancedBrush: c.input.checked });
+                    });
+                    return c;
+                })(),
                 heading(tr("Rueda del ratón")),
                 check(tr("Cambiar el valor de los deslizadores con la rueda del ratón"), "wheelChangesValues",
                       tr("Con el puntero encima de un deslizador (Dureza, Espaciado, Tolerancia, los de los efectos...), la rueda sube o baja su valor; con Mayús va de uno en uno y con Ctrl, diez veces más rápido. Desactivado, la rueda desplaza la ventana.")),
@@ -1529,7 +1644,7 @@ async function customThemeDialog() {
     const save = () => Settings.set("customTheme", { base: theme.base, colors: { ...theme.colors }, image: theme.image ? { ...theme.image } : null,
                                                      design: { ...theme.design } });
     const base = select([["light", tr("Claro")], ["dark", tr("Oscuro")], ["win7", tr("Windows 7")], ["win7dark", tr("Windows 7 oscuro")],
-                         ["xp", tr("Windows XP")], ["win98", tr("Windows 98")], ["win98alt", tr("Windows 98 ALT")]], theme.base);
+                         ["win8", tr("Windows 8")], ["win8dark", tr("Windows 8 oscuro")], ["xp", tr("Windows XP")], ["win98", tr("Windows 98")], ["win98alt", tr("Windows 98 ALT")]], theme.base);
     base.title = tr("Los temas de Windows 7 y XP traen su estilo de botones, menús y ventanas: así puedes, por ejemplo, poner una imagen o un vídeo de fondo con el tema de Windows 7.");
     const grid = el("div", { className: "theme-colors" });
     const fill = () => {
@@ -2890,8 +3005,8 @@ export async function aboutDialog(version) {
 export async function welcomeDialog() {
     const dlg = new Dialog(tr("Te damos la bienvenida a Kaint"));
     const startLanguage = Settings.get("language");
-    const scheme = select([[0, tr("Seguir al sistema")], [1, tr("Claro")], [2, tr("Oscuro")], [6, tr("Azul")], [7, tr("Windows 7")], [10, tr("Windows 7 oscuro")], [8, tr("Windows XP")], [4, tr("Windows 98")], [9, tr("Windows 98 ALT")], [5, tr("Personalizado")]],
-                          Settings.get("colorScheme"));
+    const scheme = select(themeChoices(tr),
+                          listedScheme(Number(Settings.get("colorScheme")) || 0));
     scheme.addEventListener("change", () => Settings.set("colorScheme", Number(scheme.value)));
     const look = select([[0, "Kaint"], [1, "Paint.NET"]], Settings.get("uiStyle"));
     look.title = tr("Como Paint.NET 5: más compacto, con las ventanas sin borde y los botones y menús más juntos.");
@@ -2899,9 +3014,10 @@ export async function welcomeDialog() {
     const cursors = select([[0, "Kaint"], [1, "Paint.NET"]], Settings.get("cursorStyle"));
     cursors.title = tr("Los de Paint.NET, en pixel art: la cruz con el dibujo de la herramienta.");
     cursors.addEventListener("change", () => Settings.set("cursorStyle", Number(cursors.value)));
-    const language = select([["en", "English"], ["es", "Español"]], startLanguage);
+    const language = select([["en", "English"], ["es", "Español"], ["pt-BR", "Português (Brasil)"]], startLanguage);
     // El aviso va en el idioma elegido, no en el actual: es el que entiende quien lo cambia.
-    const notes = { en: "The language is applied when the page reloads.", es: "El idioma se aplica al recargar la página." };
+    const notes = { en: "The language is applied when the page reloads.", es: "El idioma se aplica al recargar la página.",
+                    "pt-BR": "O idioma é aplicado ao recarregar a página." };
     const note = el("small", { style: { opacity: 0.7, display: "none" } });
     language.addEventListener("change", () => {
         Settings.set("language", language.value);

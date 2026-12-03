@@ -4,6 +4,7 @@ import { AppState, defaultTools } from "../AppState.js";
 import { BlendModes, BlendNames } from "../core/Raster.js";
 import { FillPatterns } from "../core/FillPattern.js";
 import { el } from "./Dialogs.js";
+import { BrushTextureAccept, preloadBrushTexture, storeBrushTexture } from "../tools/BrushTexture.js";
 import { dashIcon, icon, ShapeGroups, shapeName } from "./Icons.js";
 import { CustomShapes } from "../core/CustomShapes.js";
 import { popupMenu } from "./Menu.js";
@@ -184,12 +185,23 @@ function kit(model) {
     }
 
 
+    // Campo con lista, como el de Kaint (un QComboBox editable): el número y, al lado, la flecha que
+    // abre la lista de tamaños (antes un «datalist», cuya flecha la pintaba el navegador a su
+    // manera). Con el estilo de Paint.NET en oscuro, el recuadro de 2 px blanco y la flecha sobre una
+    // franja blanca (CSS).
     function editableCombo(key, presets, width = 64) {
-        const input = el("input", { type: "number", min: 1, max: 2000, style: { width: `${width}px` } });
-        const list = el("datalist", { id: `list-${key}-${++lists}` }, presets.map((v) => el("option", { value: v })));
-        input.setAttribute("list", list.id);
+        ++lists;
+        const input = el("input", { type: "number", min: 1, max: 2000, style: { width: `${width - 18}px` } });
         input.addEventListener("change", () => set({ [key]: Math.max(1, Math.min(2000, Number(input.value) || 1)) }));
-        const box = el("span", {}, [input, list]);
+        const arrow = el("button", { type: "button", className: "kcombo-arrow", tabIndex: -1, title: tr("Elegir de la lista") });
+        const box = el("span", { className: "kcombo" }, [input, arrow]);
+        arrow.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const r = box.getBoundingClientRect();
+            const current = Number(tools()[key]);
+            popupMenu(presets.map((v) => ({ text: String(v), checked: Number(v) === current, run: () => set({ [key]: Number(v) }) })),
+                      r.left, r.bottom, { minWidth: Math.round(r.width), className: "kcombo-list" });
+        });
         box.refresh = () => { if (document.activeElement !== input) input.value = tools()[key]; };
         box.refresh();
         return box;
@@ -205,9 +217,9 @@ function kit(model) {
     return { set, tools, choice, toggles, barSlider, editableCombo, stepPreset, model };
 }
 
-// «Avanzado…» del pincel, la goma y el tampón (AdvancedBrushPanel de Kaint): la punta, la presión,
-// el estabilizador, la entrada y la salida en punta, la variación al azar y los deslizadores al lado
-// del lienzo, en un panel que se abre bajo el botón.
+// «Avanzado…» del pincel, la goma y el tampón (AdvancedBrushPanel de Kaint): la punta, el desenfoque,
+// la textura, la presión, el estabilizador, la entrada y la salida en punta, la variación al azar y
+// los deslizadores al lado del lienzo, en un panel que se abre bajo el botón.
 function openAdvancedBrush(kitObj, anchor) {
     const old = document.querySelector(".brush-advanced");
     old?.close?.();
@@ -237,6 +249,37 @@ function openAdvancedBrush(kitObj, anchor) {
     slider(tr("Ángulo:"), "tipAngle", -180, 180, "°", tr("El giro de la punta"));
     slider(tr("Redondez:"), "tipRoundness", 5, 100, "%", tr("100 %: la punta entera; menos, aplastada (como una pluma o un rotulador de punta biselada)"));
     slider(tr("Flujo:"), "flow", 1, 100, "%", tr("La opacidad de cada toque: con menos, el color se acumula al repasar"));
+    slider(tr("Desenfoque:"), "brushBlur", 0, 100, "%", tr("El borde de cada toque más difuminado (como el desenfoque del pincel de ibis Paint y FireAlpaca)"));
+    // Textura (como el papel de PhotoCraft y FireAlpaca): una imagen cuyo brillo marca dónde pinta el
+    // trazo. Se guarda una copia en el navegador (BrushTexture.js).
+    section(tr("Textura"));
+    const textureName = el("span", { className: "name" });
+    const picker = el("input", { type: "file", accept: BrushTextureAccept, hidden: true });
+    const chooseTexture = el("button", { className: "pushbutton", type: "button", textContent: tr("Elegir…"),
+                                         title: tr("Una imagen (papel, lienzo, ruido...): donde es oscura, el pincel pinta menos") });
+    const clearTexture = el("button", { className: "pushbutton", type: "button", textContent: tr("Quitar") });
+    chooseTexture.addEventListener("click", () => picker.click());
+    picker.addEventListener("change", async () => {
+        const file = picker.files?.[0];
+        picker.value = "";
+        const name = file ? await storeBrushTexture(file) : null;
+        if (name)
+            set({ brushTexture: name });
+    });
+    clearTexture.addEventListener("click", () => set({ brushTexture: "" }));
+    const textureRow = el("div", { className: "texture-row" }, [textureName, chooseTexture, clearTexture, picker]);
+    textureRow.refresh = () => {
+        const name = tools().brushTexture || "";
+        textureName.textContent = name || tr("Ninguna");
+        textureName.title = name;
+        clearTexture.disabled = !name;
+        if (name)
+            preloadBrushTexture(name);
+    };
+    controls.push(textureRow);
+    rows.push(el("div", { className: "row" }, [el("span", { textContent: tr("Imagen:") }), textureRow]));
+    slider(tr("Escala:"), "textureScale", 10, 400, "%", tr("El tamaño de la textura"));
+    slider(tr("Profundidad:"), "textureDepth", 0, 100, "%", tr("Cuánto se nota la textura"));
     section(tr("Presión"));
     slider(tr("Curva:"), "pressureCurve", 20, 400, "%", tr("100 %: lineal; menos, responde antes (trazos gruesos con poca fuerza); más, hace falta más fuerza"));
     slider(tr("Tamaño mínimo:"), "minSize", 1, 100, "%", tr("El tamaño con la presión más leve"));
@@ -259,7 +302,8 @@ function openAdvancedBrush(kitObj, anchor) {
     reset.addEventListener("click", () => {
         const d = defaultTools();
         set(Object.fromEntries(["tipShape", "tipAngle", "tipRoundness", "flow", "sizeJitter", "opacityJitter", "angleJitter", "scatter", "pressureCurve",
-                                "minSize", "pressureOpacity", "speedPressure", "stabilizer", "taperIn", "taperOut"].map((k) => [k, d[k]])));
+                                "minSize", "pressureOpacity", "speedPressure", "stabilizer", "taperIn", "taperOut", "brushBlur", "brushTexture",
+                                "textureScale", "textureDepth"].map((k) => [k, d[k]])));
     });
     rows.push(el("div", { className: "buttons" }, [reset]));
 
@@ -473,7 +517,7 @@ export class ToolOptions {
         }
         case "interpolation":
             this.group(label(tr("Muestreo:")), choice(tr("Muestreo"), "moveInterpolation", [
-                ["nearest", null, tr("Vecino más próximo")], ["bilinear", null, tr("Bilineal")], ["multisample", null, tr("Multimuestra bilineal")],
+                ["nearest", null, tr("Vecino más próximo")], ["nearestaa", null, tr("Vecino más próximo (suavizado)")], ["bilinear", null, tr("Bilineal")], ["multisample", null, tr("Multimuestra bilineal")],
                 ["anisotropic", null, tr("Anisotrópico")], ["bicubic", null, tr("Bicúbico")]], { showText: true }));
             break;
         case "gamma":
@@ -512,7 +556,7 @@ export class ToolOptions {
             this.group(label(tr("Después de seleccionar:")), choice(tr("Después de seleccionar"), "afterSelect", [
                 ["none", "rectangleselect", tr("No cambiar de herramienta")],
                 ["moveselection", "moveselection", tr("Cambiar a Mover selección")],
-                ["moveselectedpixels", "moveselectedpixels", tr("Cambiar a Mover píxeles seleccionados")]], { showText: true }));
+                ["moveselectedpixels", "moveselectedpixels", tr("Cambiar a Mover píxeles")]], { showText: true }));
             break;
         // Las herramientas de PhotoCraft.
         case "magnetic":
@@ -695,7 +739,7 @@ const sections = () => [
     [tr("Pincel y relleno"), ["brushSize", "hardness", "spacing", "fill"]],
     [tr("Forma y estilo"), ["shape", "shapeStyle", "cornerRadius", "curve", "dash", "caps"]],
     [tr("Selección"), ["selectionMode", "rectMode", "afterSelect"]],
-    [tr("Mover píxeles seleccionados"), ["interpolation", "gamma"]],
+    [tr("Mover píxeles"), ["interpolation", "gamma"]],
     [tr("Texto"), ["text"]],
     [tr("Degradado"), ["gradient"]],
     [tr("Varita mágica, cubo de pintura y volver a colorear"), ["flood", "tolerance", "tolAlpha", "recolor"]],

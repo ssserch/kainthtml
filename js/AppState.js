@@ -4,7 +4,8 @@
 import { remember } from "./Settings.js";
 
 export const defaultTools = () => ({
-    brushSize: 10,
+    // (De fábrica 2, como Paint.NET y Kaint.)
+    brushSize: 2,
     hardness: 75,
     // Separación entre sellos (% del diámetro), suavizado del trazo y presión del lápiz (como Kaint).
     spacing: 15,
@@ -66,7 +67,7 @@ export const defaultTools = () => ({
     pickerSize: 1,
     pickerAfter: "stay",
     recolorSampling: "secondary",
-    // Mover selección: píxel a píxel por defecto. Mover píxeles seleccionados: muestreo y gamma.
+    // Mover selección: píxel a píxel por defecto. Mover píxeles: muestreo y gamma.
     moveSelectionAntialias: false,
     moveInterpolation: "bicubic",
     moveGamma: true,
@@ -96,6 +97,13 @@ export const defaultTools = () => ({
     stabilizer: 0,
     taperIn: 0,
     taperOut: 0,
+    // Desenfoque del pincel (0 a 100: el borde de cada toque más difuminado) y textura (el nombre de
+    // una imagen guardada en el navegador, BrushTexture.js: su brillo marca dónde pinta el trazo;
+    // vacía, sin textura), con su escala (%) y profundidad (0 a 100: cuánto se nota).
+    brushBlur: 0,
+    brushTexture: "",
+    textureScale: 100,
+    textureDepth: 60,
     sideSliders: typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches,
     // Simetría del pincel, la goma y el lápiz (0 ninguna, 1 a izquierda y derecha, 2 arriba y abajo, 3
     // las dos, 4 radial) y sus copias en la radial; formas rápidas (QuickShape.js).

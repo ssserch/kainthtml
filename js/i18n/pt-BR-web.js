@@ -17,6 +17,10 @@ export default {
         "Quadros-chave do quadro selecionado (sobre a sua imagem): arraste-os para mudar quando chegam; clique com o botão direito para a forma do movimento",
     "Configurar esta pantalla":
         "Configurar esta tela",
+    "Volver al menú":
+        "Voltar ao menu",
+    "Cuánto se ve el fotograma elegido":
+        "Tempo de exibição do quadro selecionado",
     "Fondo con la última imagen editada":
         "Fundo com a última imagem editada",
     "Importar del dispositivo…":
@@ -43,7 +47,7 @@ export default {
     "En línea": "Em linha",
     "Desde el centro": "Do centro",
     "Dirección": "Direção",
-    "Estilo ibis Paint": "Estilo ibis Paint",
+    "Estilo móvil": "Estilo móvel",
     "Extraer dibujo lineal": "Extrair desenho de linhas",
     "Franjas": "Faixas",
     "Girar la imagen con dos dedos": "Girar a imagem com dois dedos",
@@ -322,4 +326,11 @@ export default {
         "Quadros-chave do quadro selecionado: arraste-os para mudar quando chegam; clique com o botão direito para a forma do movimento",
     "Salir de la pantalla completa": "Sair da tela cheia",
     "veces": "vezes",
+    // 1.2.1
+    "Elegir de la lista": "Escolher da lista",
+    "Imágenes recientes": "Imagens recentes",
+    "¿Quitar «%1» de las imágenes recientes?": "Remover “%1” das imagens recentes?",
+    "El efecto no se pudo calcular:\n%1": "Não foi possível calcular o efeito:\n%1",
+    "Las imágenes abiertas se cierran (las copias de recuperación se conservan). Los idiomas personalizados también se conservan.":
+        "As imagens abertas são fechadas (as cópias de recuperação são mantidas). Os idiomas personalizados também são mantidos.",
 };

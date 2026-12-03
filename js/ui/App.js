@@ -58,6 +58,16 @@ export function programTitle() {
     return String(Settings.get("programTitle") || "").trim().slice(0, 60) || "Kaint";
 }
 
+// El nombre en la barra de título: «Kaint v1.2.1» (sin la última cifra si es 0: «Kaint v1.2»), solo
+// con el nombre de Kaint y si no se desactivó en Configuración.
+function titleProgram() {
+    const own = String(Settings.get("programTitle") || "").trim();
+    if (own || Settings.get("titleVersion") === false)
+        return programTitle();
+    const version = VERSION.split(".").length >= 3 && VERSION.endsWith(".0") ? VERSION.slice(0, -2) : VERSION;
+    return `Kaint v${version}`;
+}
+
 // El icono del programa (el de Kaint o el propio) en la pestaña, en la barra de título simulada y
 // al añadir la página a la pantalla de inicio.
 function applyProgramIcon() {
@@ -146,6 +156,14 @@ function pdnCornerIcon(name) {
             <text x="10" y="14.6" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="700" font-size="13" fill="#fff">?</text>`;
     }
     return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">${body}</svg>`)}`;
+}
+
+// El zum, con hasta dos decimales cuando no es un número entero (66.67 %), como Paint.NET 5.2.
+function zoomText(z) {
+    const pct = z * 100;
+    if (Math.abs(pct - Math.round(pct)) < 0.005)
+        return `${Math.round(pct)} %`;
+    return `${Number(pct.toFixed(2))} %`;
 }
 
 export class App extends EventTarget {
@@ -258,7 +276,7 @@ export class App extends EventTarget {
     applyTheme() {
         const root = document.documentElement;
         const key = JSON.stringify([Settings.get("colorScheme"), Settings.get("customTheme"), Settings.get("canvasBorderLight"),
-                                    Settings.get("canvasBorderDark"), Settings.get("titleBarColor"), Settings.get("win7Glass"), Settings.get("win8Color"),
+                                    Settings.get("canvasBorderDark"), Settings.get("titleBarColor"), Settings.get("titleBarMode"), Settings.get("win7Glass"), Settings.get("win8Color"),
                                     Settings.get("selectionColorLight"), Settings.get("selectionColorDark"),
                                     matchMedia("(prefers-color-scheme: dark)").matches]);
         if (this.themeKey !== key) {
@@ -278,7 +296,7 @@ export class App extends EventTarget {
 
     applySettings() {
         applyProgramIcon();
-        setWindowTitle(this.doc ? `${this.doc.isModified() ? "*" : ""}${this.doc.displayName()} - ${programTitle()}` : programTitle());
+        setWindowTitle(this.doc ? `${this.doc.isModified() ? "*" : ""}${this.doc.displayName()} - ${titleProgram()}` : titleProgram());
         this.applyTheme();
         applyAnimations();
         document.getElementById("workspace").classList.toggle("translucent", !!Settings.get("translucentPanels"));
@@ -366,12 +384,17 @@ export class App extends EventTarget {
             return;
         this.tools.finishCurrent();
         this.doc = doc;
+        // Al pasar a una imagen de dentro de un grupo contraído (desde la lista, Ctrl+Tab...), el grupo
+        // se expande para verla. (Al contraerlo estando en ella, no: se sigue en ella sin más.)
+        const g = doc?.group, i = doc ? this.docs.indexOf(doc) : -1;
+        if (g?.collapsed && i > 0 && this.docs[i - 1]?.group === g)
+            g.collapsed = false;
         this.view.setDocument(doc);
         this.dispatchEvent(new Event("document"));
         this.rebuildTabs();
         this.updateStatus();
         updateActions();
-        setWindowTitle(doc ? `${doc.isModified() ? "*" : ""}${doc.displayName()} - ${programTitle()}` : programTitle());
+        setWindowTitle(doc ? `${doc.isModified() ? "*" : ""}${doc.displayName()} - ${titleProgram()}` : titleProgram());
         this.updateCentralView();
     }
 
@@ -758,7 +781,7 @@ export class App extends EventTarget {
         strip.updateArrows();
         // La imagen actual, a la vista.
         this.doc?.tab?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-        setWindowTitle(this.doc ? `${this.doc.isModified() ? "*" : ""}${this.doc.displayName()} - ${programTitle()}` : programTitle());
+        setWindowTitle(this.doc ? `${this.doc.isModified() ? "*" : ""}${this.doc.displayName()} - ${titleProgram()}` : titleProgram());
     }
 
     makeTab(strip, doc) {
@@ -850,10 +873,6 @@ export class App extends EventTarget {
         for (const d of docs)
             if (d.group && count.get(d.group) < 2)
                 d.group = null;
-        // La imagen actual dentro de un grupo contraído: se expande para verla.
-        const g0 = this.doc?.group;
-        if (g0?.collapsed && docs[docs.indexOf(this.doc) - 1]?.group === g0)
-            g0.collapsed = false;
         let range = null;
         if (this.stripRange) {
             const i = docs.indexOf(this.stripRange[0]), j = docs.indexOf(this.stripRange[1]);
@@ -896,9 +915,8 @@ export class App extends EventTarget {
                 chip.addEventListener("pointerdown", (e) => {
                     e.stopPropagation();
                     e.preventDefault();
+                    // (Contraído con la imagen actual dentro, se sigue en ella: solo deja de verse elegida.)
                     g.collapsed = !g.collapsed;
-                    if (g.collapsed && this.doc?.group === g && docs.find((x) => x.group === g) !== this.doc)
-                        this.setCurrent(docs.find((x) => x.group === g));
                     this.decorateGroups();
                 });
                 t.append(chip);
@@ -1189,7 +1207,7 @@ export class App extends EventTarget {
             }
             tab.title = doc.displayName();
             if (doc === this.doc)
-                setWindowTitle(`${doc.isModified() ? "*" : ""}${doc.displayName()} - ${programTitle()}`);
+                setWindowTitle(`${doc.isModified() ? "*" : ""}${doc.displayName()} - ${titleProgram()}`);
         };
         clearTimeout(doc.tabTimer);
         now ? paint() : (doc.tabTimer = setTimeout(paint, 400));
@@ -1303,13 +1321,14 @@ export class App extends EventTarget {
         A("collabSettings", tr("&Configuración de colaboración..."), "configure", null, () => settingsDialog(this, "collab"));
         A("closeAll", tr("Cerrar t&odas"), "document-close", "Ctrl+Shift+W", () => this.closeAll(), has);
         // Edición
-        A("undo", tr("&Deshacer"), "edit-undo", "Ctrl+Z", () => this.undo(), () => this.doc?.history.canUndo() || this.tools.current?.isBusy());
+        A("undo", tr("&Deshacer"), "edit-undo", "Ctrl+Z", () => this.undo(),
+          () => this.doc?.history.canUndo() || this.tools.current?.isBusy() || !!this.tools.current?.hasPendingStep?.());
         A("redo", tr("&Rehacer"), "edit-redo", "Ctrl+Y", () => this.redo(), () => this.doc?.history.canRedo());
         // En el editor de GIF, copiar, cortar y pegar son de fotogramas.
         A("cut", tr("Cor&tar"), "edit-cut", "Ctrl+X", c(() => (this.inGifEditor() ? this.gifEditor.cutFrames() : this.cut())),
           () => this.inGifEditor() || sel());
         A("copy", tr("&Copiar"), "edit-copy", "Ctrl+C", c(() => (this.inGifEditor() ? this.gifEditor.copyFrames() : this.copy(false))), has);
-        A("copyMerged", tr("Copiar co&mbinado"), "edit-copy-merged", "Ctrl+Shift+C", c(() => this.copy(true)), has);
+        A("copyMerged", tr("Copiar ac&oplado"), "edit-copy-merged", "Ctrl+Shift+C", c(() => this.copy(true)), has);
         A("paste", tr("&Pegar"), "edit-paste", "Ctrl+V", c(() => (this.inGifEditor() ? this.gifEditor.pasteFrames() : this.pasteFromClipboard("layer"))));
         A("pasteLayer", tr("Pegar en capa &nueva"), "edit-paste-new-layer", "Ctrl+Shift+V",
           c(() => (this.inGifEditor() ? this.gifEditor.pasteFrames() : this.pasteFromClipboard("newLayer"))), has);
@@ -1341,6 +1360,12 @@ export class App extends EventTarget {
         A("rotateViewLeft", tr("Girar la vista a la iz&quierda"), "object-rotate-left", "Ctrl+Alt+ArrowLeft", () => turn(-15), has);
         A("rotateViewRight", tr("Girar la vista a la de&recha"), "object-rotate-right", "Ctrl+Alt+ArrowRight", () => turn(15), has);
         A("rotateViewReset", tr("Vista sin &girar"), "image-rotate-180", "Ctrl+Alt+ArrowUp", () => this.view.setRotation(0), () => has() && !!this.view.rotation);
+        // Con la vista girada, la imagen suavizada o con sus píxeles nítidos (de fábrica). Se recuerda.
+        A("smoothRotation", tr("Suavizar la vista &girada"), "transform-rotate", null, () => {
+            Settings.set("smoothRotation", Settings.get("smoothRotation") !== true);
+            this.view.update();
+            updateActions();
+        }, has, () => Settings.get("smoothRotation") === true);
         A("pixelGrid", tr("Cuadrícula de &píxeles"), "view-grid", "Ctrl+'", () => {
             this.view.pixelGrid = !this.view.pixelGrid;
             this.view.update();
@@ -1360,6 +1385,7 @@ export class App extends EventTarget {
         A("crop", tr("&Recortar según la selección"), "transform-crop", "Ctrl+Shift+X", c(() => this.cropToSelection()), sel);
         A("resize", tr("Cambiar el &tamaño..."), "transform-scale", "Ctrl+R", c(() => this.resizeImage()), has);
         A("canvasSize", tr("Tamaño del &lienzo..."), "transform-crop-and-resize", "Ctrl+Shift+R", c(() => this.canvasSize()), has);
+        A("reduceColors", tr("Reducir &colores..."), "effect-quantize", null, c(() => this.reduceColors()), has);
         A("flipH", tr("Voltear &horizontalmente"), "object-flip-horizontal", null, c(() => this.transformImage("flipH")), has);
         A("flipV", tr("Voltear &verticalmente"), "object-flip-vertical", null, c(() => this.transformImage("flipV")), has);
         A("rotCW", tr("Girar 90° en sentido &horario"), "object-rotate-right", "Ctrl+H", c(() => this.transformImage("cw")), has);
@@ -1402,6 +1428,13 @@ export class App extends EventTarget {
         A("translucent", tr("Ventanas &translúcidas"), null, null, () => Settings.set("translucentPanels", !Settings.get("translucentPanels")),
           null, () => Settings.get("translucentPanels"));
         A("settings", tr("&Configuración..."), "configure", "Alt+X", () => settingsDialog(this));
+        // Kaint.APK: vuelve a la pantalla de bienvenida (las imágenes abiertas siguen ahí y pasan a
+        // las recientes).
+        A("backToMenu", tr("Volver al menú"), "application-exit", null, async () => {
+            const { rememberOpen, showWelcome } = await import("./Welcome.js");
+            await rememberOpen(this);
+            await showWelcome(this);
+        });
         A("docs", tr("&Documentación"), "help-docs", "F1", openUrl("https://www.getpaint.net/doc/latest/index.html"));
         A("website", tr("Sitio web de &Kaint"), "help-website", null, openUrl(REPOSITORY));
         A("donate", tr("&Donar"), "face-smile", null, openUrl("https://ko-fi.com/opposition"));
@@ -1433,16 +1466,16 @@ export class App extends EventTarget {
                                                       "-", a("eraseSel"), a("fillSel"), a("invertSel"), a("selectAll"), a("deselect"), "-",
                                                       a("growSel"), a("shrinkSel"), a("featherSel"), a("selectionShape")] },
             { title: tr("&Ver"), entries: () => [a("zoomIn"), a("zoomOut"), a("zoomFit"), a("zoomSel"), a("actualSize"), "-", a("rotateViewLeft"), a("rotateViewRight"),
-                                                  a("rotateViewReset"), "-", a("pixelGrid"), a("rulers"), "-", a("unit0"), a("unit1"), a("unit2"), "-", a("fullscreen")] },
-            { title: tr("&Imagen"), entries: () => [a("crop"), a("resize"), a("canvasSize"), "-", a("flipH"), a("flipV"), "-", a("rotCW"), a("rotCCW"),
+                                                  a("rotateViewReset"), a("smoothRotation"), "-", a("pixelGrid"), a("rulers"), "-", a("unit0"), a("unit1"), a("unit2"), "-", a("fullscreen")] },
+            { title: tr("&Imagen"), entries: () => [a("crop"), a("resize"), a("canvasSize"), a("reduceColors"), "-", a("flipH"), a("flipV"), "-", a("rotCW"), a("rotCCW"),
                                                      a("rot180"), "-", a("colorProfile"), a("animation"), "-", a("flatten")] },
             { id: "layers", title: tr("&Capas"), entries: () => [a("addLayer"), a("deleteLayer"), a("duplicateLayer"), a("mergeDown"), a("toggleLayer"), a("alphaLock"), "-",
                                                     a("importLayer"), "-", a("flipLayerH"), a("flipLayerV"), a("rotateLayer180"), a("rotateZoom"), "-", a("layerTop"),
                                                     a("layerAbove"), a("layerBelow"), a("layerBottom"), "-", a("layerToTop"), a("layerUp"),
                                                     a("layerDown"), a("layerToBottom"), "-", a("layerProps")] },
             // Configuración > Personalización: efectos ocultos y movidos a otro menú o submenú.
-            { title: tr("A&justes"), entries: () => sorted(menuEffects().filter((e) => Customization.placement(e).adjustment)).map(effectEntry) },
-            { title: tr("Efe&ctos"), entries: () => {
+            { title: tr("A&justes"), className: "effect-menu", entries: () => sorted(menuEffects().filter((e) => Customization.placement(e).adjustment)).map(effectEntry) },
+            { title: tr("Efe&ctos"), className: "effect-menu", entries: () => {
                 // Como en Kaint: "Repetir" solo después de usar un efecto y "Complementos..." solo con
                 // algún complemento activado.
                 const out = [];
@@ -1521,13 +1554,33 @@ export class App extends EventTarget {
                                   r.left, r.bottom + 1);
                     });
                     // En Kaint.APK y las pantallas táctiles (sin el modo teléfono, que ya tiene el suyo):
-                    // Guardar y su flecha son un solo botón con todas las opciones de guardado.
+                    // un solo botón, sin flecha (no hacía falta: guardar ya pregunta todo lo necesario).
+                    // Manteniendo el dedo encima, las demás opciones de guardado.
                     const merged = el("button", { className: "tbutton touch-save", type: "button", title: tr("Guardar") },
-                                      [icon("document-save", 16), el("span", { className: "arrow", textContent: "▾" })]);
-                    merged.addEventListener("click", () => {
+                                      [icon("document-save", 16)]);
+                    let holdTimer = 0, held = false;
+                    const saveOptions = () => {
                         const r = merged.getBoundingClientRect();
                         popupMenu([this.actions.get("save"), this.actions.get("saveAs"), "-", this.actions.get("saveAll"), this.actions.get("saveAllAs")],
                                   r.left, r.bottom + 1);
+                    };
+                    merged.addEventListener("pointerdown", () => {
+                        held = false;
+                        clearTimeout(holdTimer);
+                        holdTimer = setTimeout(() => {
+                            held = true;
+                            saveOptions();
+                        }, 550);
+                    });
+                    for (const type of ["pointerup", "pointercancel", "pointerleave"])
+                        merged.addEventListener(type, () => clearTimeout(holdTimer));
+                    merged.addEventListener("contextmenu", (e) => e.preventDefault());
+                    merged.addEventListener("click", () => {
+                        if (held) {
+                            held = false;
+                            return;
+                        }
+                        this.actions.get("save").trigger();
                     });
                     const sync = () => {
                         arrow.disabled = !this.actions.get("save").isEnabled();
@@ -1622,7 +1675,9 @@ export class App extends EventTarget {
                         [icon("configure", 16), el("span", { className: "arrow", textContent: "▾" })]);
         more.addEventListener("click", () => {
             const r = more.getBoundingClientRect(), a = (id) => this.actions.get(id);
-            popupMenu([a("tools"), a("history"), a("layers"), a("colors"), "-", a("settings"), "-", { section: tr("Ayuda") },
+            // (En Kaint.APK, también volver a la pantalla de bienvenida.)
+            const menu = window.KaintAndroid ? [a("backToMenu"), "-"] : [];
+            popupMenu([...menu, a("tools"), a("history"), a("layers"), a("colors"), "-", a("settings"), "-", { section: tr("Ayuda") },
                        a("docs"), a("website"), "-", a("donate"), a("forum"), a("tutorials"), a("pluginsSite"), a("feedback"), "-", a("about")],
                       Math.max(0, r.right - 250), r.bottom + 1, { minWidth: 250 });
         });
@@ -1646,7 +1701,7 @@ export class App extends EventTarget {
             else if (parseFloat(v) > 0) this.view.setZoom(parseFloat(v) / 100);
             this.updateZoomBox();
         });
-        this.zoomSlider = el("input", { type: "range", min: 0, max: 1000, step: 1, title: tr("Zum") });
+        this.zoomSlider = el("input", { type: "range", className: "zoom-slider", min: 0, max: 1000, step: 1, title: tr("Zum") });
         this.zoomSlider.addEventListener("input", () => {
             const t = Number(this.zoomSlider.value) / 1000;
             this.view.setZoom(Math.exp(Math.log(0.01) + t * (Math.log(64) - Math.log(0.01))));
@@ -1763,7 +1818,7 @@ export class App extends EventTarget {
 
     updateZoomBox() {
         if (document.activeElement !== this.zoomBox)
-            this.zoomBox.value = `${Math.round(this.view.zoom * 100)} %`;
+            this.zoomBox.value = zoomText(this.view.zoom);
         // Como en Paint.NET: con la imagen como la deja «Zum a ventana», la imagen enmarcada.
         const atWindow = this.view.atWindowZoom();
         if (this.zoomFitButton && this.zoomFitButton.atWindow !== atWindow) {
@@ -2367,9 +2422,13 @@ export class App extends EventTarget {
         forgetCopiedFrames();
         // Como Kaint: se recuerda dónde estaba lo copiado (para pegarlo en el mismo sitio) y una
         // firma de la imagen (para saber si lo que se pega es esta copia).
-        const b = this.doc.selection.isEmpty() ? null : this.doc.selection.bounds();
+        const sel = this.doc.selection;
+        const b = sel.isEmpty() ? null : sel.bounds();
         this.copyOrigin = b ? { x: b.x, y: b.y } : { x: 0, y: 0 };
         this.copySignature = imageSignature(canvas);
+        // La forma de lo copiado (varita mágica, lazo...), como Kaint y Paint.NET: al pegar, la
+        // selección vuelve a tenerla y no es el rectángulo con lo transparente de alrededor.
+        this.copyShape = b && !sel.rect ? sel.remapped(canvas.width, canvas.height, -b.x, -b.y) : null;
         this.lastClipboardSize = { w: canvas.width, h: canvas.height };
         try {
             const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
@@ -2427,13 +2486,45 @@ export class App extends EventTarget {
         if (mode === "newLayer")
             this.addLayer();
         const { x, y } = this.pastePosition(image);
+        // La forma de lo copiado en Kaint; si viene de fuera con transparencia alrededor, la de lo
+        // que tiene píxeles, mezclado con lo de debajo (si no, lo transparente dejaba un hueco).
+        const ours = !!this.copySignature && imageSignature(image) === this.copySignature;
+        let shape = null, blend = false;
+        if (ours && this.copyShape?.width === image.width && this.copyShape?.height === image.height)
+            shape = this.copyShape.remapped(doc.width, doc.height, x, y);
+        else if (!ours) {
+            shape = this.shapeFromAlpha(image, x, y);
+            blend = !!shape;
+        }
         this.tools.select("moveselectedpixels");
-        this.tools.current.startFloating(image, x, y, tr("Pegar"));
+        this.tools.current.startFloating(image, x, y, tr("Pegar"), shape, blend);
+    }
+
+    // Lo que tiene píxeles de una imagen pegada en (x, y), si alrededor es transparente; null si es
+    // opaca entera.
+    shapeFromAlpha(image, x, y) {
+        const doc = this.doc, c = createCanvas(image.width, image.height), g = context(c);
+        g.drawImage(image, 0, 0);
+        const data = g.getImageData(0, 0, c.width, c.height).data;
+        const mask = new Uint8Array(doc.width * doc.height);
+        let clear = false, any = false;
+        for (let yy = 0; yy < c.height; ++yy) {
+            const ty = y + yy;
+            for (let xx = 0; xx < c.width; ++xx) {
+                const has = data[(yy * c.width + xx) * 4 + 3] !== 0;
+                any ||= has;
+                clear ||= !has;
+                const tx = x + xx;
+                if (has && tx >= 0 && ty >= 0 && tx < doc.width && ty < doc.height)
+                    mask[ty * doc.width + tx] = 255;
+            }
+        }
+        return clear && any ? Selection.fromMask(doc.width, doc.height, mask) : null;
     }
 
     // Como MainWindow::pastePosition de Kaint: donde se copió, si lo que se pega es esa copia y ese
     // sitio se ve entero; si no, el sitio visible más cercano (o la esquina de lo visible para lo que
-    // viene de fuera), con Mover píxeles seleccionados.
+    // viene de fuera), con Mover píxeles.
     pastePosition(image) {
         const doc = this.doc, v = this.view.viewSize();
         const a = this.view.viewToImage(0, 0), b = this.view.viewToImage(v.w, v.h);
@@ -2621,20 +2712,23 @@ export class App extends EventTarget {
     async canvasSize() {
         const doc = this.doc, r = await canvasSizeDialog(doc.width, doc.height, doc.dpi);
         if (r && (r.width !== doc.width || r.height !== doc.height || Math.abs(r.dpi - doc.dpi) > 1e-9))
-            this.resizeCanvas(r.width, r.height, r.anchor, tr("Tamaño del lienzo"), r.dpi);
+            // En el editor de GIF cada capa es un fotograma: lo nuevo, transparente en todos.
+            this.resizeCanvas(r.width, r.height, r.anchor, tr("Tamaño del lienzo"), r.dpi,
+                              r.fill === 0 || this.inGifEditor() ? null : r.fill === 1 ? AppState.primary : AppState.secondary);
     }
 
-    // El lienzo de otro tamaño; anchor [0..2, 0..2] dice dónde queda la imagen.
-    resizeCanvas(width, height, anchor, name, dpi = this.doc.dpi) {
+    // El lienzo de otro tamaño; anchor [0..2, 0..2] dice dónde queda la imagen. Lo nuevo de la capa
+    // de abajo, con 'background' (null: transparente; sin darlo, el color secundario, como en
+    // Paint.NET); las demás capas, transparentes.
+    resizeCanvas(width, height, anchor, name, dpi = this.doc.dpi, background = AppState.secondary) {
         const doc = this.doc, before = doc.snapshot();
         const offset = (n, old, a) => (a === 0 ? 0 : a === 2 ? n - old : Math.trunc((n - old) / 2));
         const dx = offset(width, doc.width, anchor[0]), dy = offset(height, doc.height, anchor[1]);
         doc.dpi = dpi;
         doc.layers.forEach((layer, i) => {
             const c = createCanvas(width, height), ctx = context(c);
-            // El fondo crece con el color secundario, como en Paint.NET.
-            if (i === 0) {
-                const s = AppState.secondary;
+            if (i === 0 && background) {
+                const s = background;
                 ctx.fillStyle = `rgba(${s.r},${s.g},${s.b},${s.a / 255})`;
                 ctx.fillRect(0, 0, width, height);
                 ctx.clearRect(dx, dy, doc.width, doc.height);
@@ -2692,6 +2786,21 @@ export class App extends EventTarget {
         const names = { flipH: ["Voltear horizontalmente", "layer-flip-horizontal"], flipV: ["Voltear verticalmente", "layer-flip-vertical"],
                         180: ["Girar 180°", "layer-rotate-180"] };
         doc.pushPixels(layer, doc.rect, before, tr(names[kind][0]), names[kind][1]);
+    }
+
+    // Imagen > Reducir colores (ReduceColors.js): la capa activa con 2 a 256 colores.
+    async reduceColors() {
+        const doc = this.doc, layer = doc?.activeLayer;
+        if (!layer)
+            return;
+        const { reduceColorsDialog } = await import("./ReduceColors.js");
+        const result = await reduceColorsDialog(doc, layer);
+        if (!result || this.doc !== doc || !doc.layers.includes(layer))
+            return;
+        const before = layer.ctx.getImageData(0, 0, doc.width, doc.height);
+        layer.ctx.putImageData(result, 0, 0);
+        doc.pixelsChanged(layer, null);
+        doc.pushPixels(layer, doc.rect, before, tr("Reducir colores"), "effect-quantize");
     }
 
     // Imagen > Perfil de colores: convertir los colores a otro perfil o asignarlo.

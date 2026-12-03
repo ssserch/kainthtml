@@ -60,7 +60,8 @@ export function newImage(width, height) {
 // Paleta óptima con el mismo cuantificador que el efecto Cuantizar (255 colores y uno
 // transparente si hace falta; con 'transparentSlot' siempre se reserva el transparente).
 // Devuelve { width, height, indices, palette: [[r, g, b, a], ...] }.
-export function toIndexed8(image, { dither = 7, alphaThreshold = 128, transparentSlot = false, algorithm = 1 } = {}) {
+export function toIndexed8(image, { dither = 7, alphaThreshold = 128, transparentSlot = false, algorithm = 1, maxColors = 256 } = {}) {
+    maxColors = Math.min(256, Math.max(2, maxColors));
     const { width, height } = image, n = width * height;
     const work = new Uint8ClampedArray(image.data);
     let transparent = false;
@@ -73,7 +74,7 @@ export function toIndexed8(image, { dither = 7, alphaThreshold = 128, transparen
         }
     }
     const quantize = findEffect("quantize");
-    const values = { algorithm: Math.min(1, Math.max(0, algorithm)), colors: transparent || transparentSlot ? 255 : 256,
+    const values = { algorithm: Math.min(1, Math.max(0, algorithm)), colors: transparent || transparentSlot ? maxColors - 1 : maxColors,
                      dither: Math.min(8, Math.max(0, dither)), threshold: 128 };
     const out = quantize.render(new ImageData(work, width, height), values, { x: 0, y: 0, w: width, h: height }, {}).data;
     const indices = new Uint8Array(n), palette = [], map = new Map();
@@ -150,6 +151,52 @@ function filterRow(row, prev, bpp, out) {
     out.bytes(bestData);
 }
 
+// Los textos de un PNG (tEXt, zTXt e iTXt, como los «prompts» de Stable Diffusion): { clave: texto }
+// o null si no tiene. Se vuelven a escribir al guardarlo como PNG (como en Paint.NET 5.2).
+export async function readPngText(bytes) {
+    if (bytes.length < 8 || bytes[0] !== 0x89 || bytes[1] !== 0x50 || bytes[2] !== 0x4e || bytes[3] !== 0x47)
+        return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), latin1 = new TextDecoder("latin1"), utf8 = new TextDecoder();
+    const out = {};
+    let any = false;
+    for (let p = 8; p + 12 <= bytes.length;) {
+        const len = view.getUint32(p), type = String.fromCharCode(...bytes.subarray(p + 4, p + 8));
+        const data = bytes.subarray(p + 8, Math.min(bytes.length, p + 8 + len));
+        p += 12 + len;
+        if (type === "IEND")
+            break;
+        if (type !== "tEXt" && type !== "zTXt" && type !== "iTXt")
+            continue;
+        try {
+            const nul = data.indexOf(0);
+            if (nul <= 0)
+                continue;
+            const key = latin1.decode(data.subarray(0, nul));
+            let text;
+            if (type === "tEXt")
+                text = latin1.decode(data.subarray(nul + 1));
+            else if (type === "zTXt")
+                text = latin1.decode(await zlibDecompress(data.subarray(nul + 2)));
+            else {
+                // Clave, compresión (1 byte), método (1 byte), idioma, clave traducida y el texto en UTF-8.
+                const compressed = data[nul + 1] === 1;
+                const lang = data.indexOf(0, nul + 3), translated = lang < 0 ? -1 : data.indexOf(0, lang + 1);
+                if (translated < 0)
+                    continue;
+                const body = data.subarray(translated + 1);
+                text = utf8.decode(compressed ? await zlibDecompress(body) : body);
+            }
+            if (!(key in out)) {
+                out[key] = text;
+                any = true;
+            }
+        } catch {
+            // Un texto que no se entiende: se salta.
+        }
+    }
+    return any ? out : null;
+}
+
 // image: RGBA ({ data }) o indexada ({ indices, palette }). depth 32 (RGBA) o 24 (RGB).
 // extra: { dpi, iccProfile (bytes, ya comprimidos o no) }.
 export async function encodePng(image, { depth = 32, interlaced = false, dpi = 0, icc = null } = {}) {
@@ -214,32 +261,52 @@ export async function encodePng(image, { depth = 32, interlaced = false, dpi = 0
 
 // --- BMP ----------------------------------------------------------------------------------
 
-// 24 bits (RGB) u 8 bits (indexada), de abajo arriba, como el BMP que guarda Kaint.
-export function encodeBmp(image, { dpi = 96 } = {}) {
-    const { width: w, height: h } = image, indexed = !!image.indices, bpp = indexed ? 8 : 24;
-    const stride = Math.ceil((w * bpp) / 32) * 4, colors = indexed ? 256 : 0;
-    const offset = 14 + 40 + colors * 4, size = offset + stride * h, ppm = Math.round(dpi / 0.0254);
+// Con la profundidad elegida, como el BMP que guarda Kaint: 1, 2, 4 u 8 bits (indexada, con como
+// mucho 2, 4, 16 o 256 colores), 16 (X1R5G5B5), 24 (RGB) o 32 (RGBA, cabecera V4 con las máscaras);
+// de abajo arriba. Sin 'bpp', 8 si es indexada y 24 si no.
+export function encodeBmp(image, { dpi = 96, bpp = 0 } = {}) {
+    const { width: w, height: h } = image, indexed = !!image.indices;
+    if (!bpp)
+        bpp = indexed ? 8 : 24;
+    if (bpp <= 8 && !indexed)
+        bpp = 24;
+    const stride = Math.ceil((w * bpp) / 32) * 4, colors = bpp <= 8 ? 1 << bpp : 0;
+    const info = bpp === 32 ? 108 : 40;
+    const offset = 14 + info + colors * 4, size = offset + stride * h, ppm = Math.round(dpi / 0.0254);
     const out = new Writer(size);
     out.ascii("BM"); out.u32(size); out.u32(0); out.u32(offset);
-    out.u32(40); out.u32(w); out.u32(h); out.u16(1); out.u16(bpp); out.u32(0); out.u32(stride * h);
+    out.u32(info); out.u32(w); out.u32(h); out.u16(1); out.u16(bpp); out.u32(bpp === 32 ? 3 : 0); out.u32(stride * h);
     out.u32(ppm); out.u32(ppm); out.u32(colors); out.u32(0);
-    if (indexed)
-        for (let i = 0; i < 256; ++i) {
-            const [r, g, b] = image.palette[i] || [0, 0, 0];
-            out.u8(b); out.u8(g); out.u8(r); out.u8(0);
-        }
+    if (bpp === 32) {
+        out.u32(0x00ff0000); out.u32(0x0000ff00); out.u32(0x000000ff); out.u32(0xff000000); out.u32(0x73524742);
+        for (let i = 0; i < 12; ++i)
+            out.u32(0);
+    }
+    for (let i = 0; i < colors; ++i) {
+        const [r, g, b] = image.palette[i] || [0, 0, 0];
+        out.u8(b); out.u8(g); out.u8(r); out.u8(0);
+    }
+    const row = new Uint8Array(stride);
     for (let y = h - 1; y >= 0; --y) {
-        const start = out.length;
+        row.fill(0);
         for (let x = 0; x < w; ++x) {
-            const p = y * w + x;
-            if (indexed) {
-                out.u8(image.indices[p]);
+            const p = y * w + x, i = p * 4, d = image.data;
+            if (bpp <= 8) {
+                const per = 8 / bpp, shift = 8 - bpp * ((x % per) + 1);
+                row[Math.floor(x / per)] |= (image.indices[p] & ((1 << bpp) - 1)) << shift;
+            } else if (bpp === 16) {
+                const v = ((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3);
+                row[x * 2] = v & 0xff;
+                row[x * 2 + 1] = v >> 8;
             } else {
-                out.u8(image.data[p * 4 + 2]); out.u8(image.data[p * 4 + 1]); out.u8(image.data[p * 4]);
+                const at = x * (bpp / 8);
+                row[at] = d[i + 2]; row[at + 1] = d[i + 1]; row[at + 2] = d[i];
+                if (bpp === 32)
+                    row[at + 3] = d[i + 3];
             }
         }
-        while (out.length - start < stride)
-            out.u8(0);
+        for (const v of row)
+            out.u8(v);
     }
     return out.result();
 }
@@ -1122,7 +1189,9 @@ export function encodeGif(frames, { loops = 0, dither = 7, alphaThreshold = 128,
     out.ascii("GIF89a");
     out.u16(w); out.u16(h);
     out.u8(global ? 0xf0 | (globalBits - 1) : 0x70);
-    out.u8(0); out.u8(0);
+    // El fondo, el transparente de la paleta global (algunos visores lo pintan al borrar un
+    // fotograma; con el 0 se veía negro sin fondo).
+    out.u8(Math.max(0, globalTable.findIndex((c) => c && c[3] === 0))); out.u8(0);
     if (global)
         writeTable(out, globalTable, globalBits);
     if (frames.length > 1 && loops >= 0) {

@@ -184,6 +184,9 @@ await drag([[300, 300], [400, 300], [400, 400], [300, 400]]);
 check(await page.evaluate(() => window.kaint.doc.selection.value(350, 350) === 255), "el lazo selecciona su interior");
 await page.keyboard.press("Control+d");
 
+// (Las comprobaciones de abajo se escribieron con el pincel de 10 px, el de fábrica de antes.)
+await page.evaluate(async () => (await import("./js/AppState.js")).AppState.updateTools({ brushSize: 10 }));
+
 // Selector de color y volver a colorear
 await tool("colorpicker");
 await click(400, 300, "right");
@@ -363,8 +366,8 @@ await click(200, 150);
 check(await lastStep() === "Seleccionar todo", "un clic con Mover píxeles seleccionados sin selección selecciona todo");
 await drag([[55, 50], [55, 80]]);
 // Se mueve toda la capa (con su fondo blanco): arriba queda el hueco transparente.
-check(await lastStep() === "Mover píxeles seleccionados" && JSON.stringify(await pixel(55, 80)) === "[0,0,0,255]" && (await pixel(55, 10))[3] === 0,
-      "mover píxeles deja un paso al soltar");
+check(await lastStep() === "Mover píxeles" && JSON.stringify(await pixel(55, 80)) === "[0,0,0,255]" && (await pixel(55, 10))[3] === 0,
+      `mover píxeles deja un paso al soltar (${await lastStep()} ${JSON.stringify(await pixel(55, 80))} ${JSON.stringify(await pixel(55, 10))})`);
 await page.keyboard.press("Control+z");
 check(JSON.stringify(await pixel(55, 50)) === "[0,0,0,255]" && (await pixel(55, 10))[3] === 255, "deshacer el movimiento");
 await page.keyboard.press("Control+d");
@@ -827,6 +830,10 @@ check(misc.light === 200 && misc.dark === 150 && misc.classic && misc.custom && 
     const done = page.evaluate(() => window.kaint.resizeImage());
     await page.waitForSelector(".dialog .size-editor");
     const methods = await page.evaluate(() => [...document.querySelector(".dialog select").options].map((o) => o.value));
+    // (De fábrica está en tamaño absoluto, como Paint.NET: se pasa a porcentaje.)
+    const absoluteFirst = await page.evaluate(() => document.querySelectorAll(".dialog .size-editor input[type=radio]")[1]?.checked);
+    check(absoluteFirst, "Cambiar el tamaño se abre en tamaño absoluto");
+    await page.click(".dialog .size-editor input[type=radio] >> nth=0");
     await page.fill(".dialog .size-editor input[type=number] >> nth=0", "50");
     await page.click(".dialog .pushbutton.default");
     await done;
@@ -1222,7 +1229,8 @@ check(misc.light === 200 && misc.dark === 150 && misc.classic && misc.custom && 
 }
 
 // Pincel avanzado (Configuración > Herramientas): flujo, punta cuadrada, entrada y salida en punta,
-// estabilizador y opacidad por presión; el botón «Avanzado…» y los deslizadores al lado del lienzo.
+// estabilizador, opacidad por presión, desenfoque y textura; el botón «Avanzado…» y los deslizadores
+// al lado del lienzo.
 {
     const r = await page.evaluate(async () => {
         const { Document } = await import("./js/core/Document.js");
@@ -1236,13 +1244,18 @@ check(misc.light === 200 && misc.dark === 150 && misc.classic && misc.custom && 
                 s.lineTo(x, 30, 20, pressure);
             s.commit("Pincel", "paintbrush");
             const a = (x, y) => layer.ctx.getImageData(x, y, 1, 1).data[3];
-            return { mid: a(100, 30), start: a(22, 37), end: a(178, 37), corner: a(188, 38), tip: a(180, 30) };
+            return { mid: a(100, 30), odd: a(101, 30), out: a(100, 42), start: a(22, 37), end: a(178, 37), corner: a(188, 38), tip: a(180, 30) };
         };
+        // Textura de 2 × 1 (negro y blanco): con toda la profundidad, solo pinta en las columnas impares.
+        const texture = { width: 2, height: 1, data: Uint8Array.of(0, 255) };
         return { plain: run(null), flow: run({ flow: 0.3 }), taper: run({ taperIn: 60, taperOut: 60 }), square: run({ tipShape: 1 }),
-                 stable: run({ stabilizer: 12 }), pressure: run({ pressureOpacity: true, flow: 0.5 }, 0.2) };
+                 stable: run({ stabilizer: 12 }), pressure: run({ pressureOpacity: true, flow: 0.5 }, 0.2), blur: run({ blur: 1 }),
+                 texture: run({ texture, textureDepth: 1 }), half: run({ texture, textureDepth: 0.5 }) };
     });
     check(r.plain.mid === 255 && r.flow.mid < 250 && r.flow.mid > 100 && r.plain.start > 0 && r.taper.start === 0 && r.taper.end === 0
-          && r.plain.corner === 0 && r.square.corner > 0 && r.stable.tip > 0 && r.pressure.mid < r.flow.mid,
+          && r.plain.corner === 0 && r.square.corner > 0 && r.stable.tip > 0 && r.pressure.mid < r.flow.mid
+          && r.plain.out === 0 && r.blur.out > 0 && r.blur.mid > 200 && r.texture.mid === 0 && r.texture.odd === 255
+          && r.half.mid > 100 && r.half.mid < 160 && r.half.odd === 255,
           `trazo del pincel avanzado (${JSON.stringify(r)})`);
 
     await tool("paintbrush");
@@ -1263,7 +1276,7 @@ check(misc.light === 200 && misc.dark === 150 && misc.classic && misc.custom && 
         out.gone = !button() && sliders.hidden;
         return out;
     });
-    check(!ui.before && ui.after && ui.panel === 12 && ui.closed && ui.sliders && ui.size === String(Math.round(await page.evaluate(async () => (await import("./js/AppState.js")).AppState.tools.brushSize)))
+    check(!ui.before && ui.after && ui.panel === 15 && ui.closed && ui.sliders && ui.size === String(Math.round(await page.evaluate(async () => (await import("./js/AppState.js")).AppState.tools.brushSize)))
           && ui.gone, `botón «Avanzado…» y deslizadores laterales (${JSON.stringify(ui)})`);
 }
 
@@ -1477,10 +1490,49 @@ check(misc.light === 200 && misc.dark === 150 && misc.classic && misc.custom && 
         Settings.set("programTitle", "");
         Settings.set("programIcon", null);
         await new Promise((resolve) => setTimeout(resolve, 50));
-        out.back = document.title.endsWith("Kaint") && document.querySelector('link[rel="icon"]').href.endsWith("assets/kaint-32.png");
+        out.back = /Kaint( v[\d.]+)?$/.test(document.title) && document.querySelector('link[rel="icon"]').href.endsWith("assets/kaint-32.png");
         return out;
     });
     check(r.title.endsWith(" - Mi Paint") && r.favicon && r.caption && r.back, `icono y nombre del programa (${JSON.stringify(r)})`);
+}
+
+// Imagen > Reducir colores: un degradado con 4 colores (vista previa, paleta y Aceptar). Mover
+// píxeles con todo el lienzo seleccionado: el recuadro, en lo que tiene píxeles.
+{
+    await page.evaluate(async () => {
+        const k = window.kaint, { Document } = await import("./js/core/Document.js"), doc = new Document(120, 80);
+        const ctx = doc.activeLayer.ctx, g = ctx.createLinearGradient(0, 0, 120, 0);
+        g.addColorStop(0, "#ff0000");
+        g.addColorStop(1, "#0000ff");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 120, 80);
+        k.addDocument(doc);
+        void k.actions.get("reduceColors").run();
+    });
+    await page.waitForSelector(".reduce-colors .palette .cell");
+    await page.selectOption(".reduce-colors select >> nth=0", "4");
+    await page.waitForFunction(() => !document.querySelector(".dialog.busy") && document.querySelectorAll(".reduce-colors .palette .cell").length <= 4);
+    const cells = await page.evaluate(() => document.querySelectorAll(".reduce-colors .palette .cell").length);
+    await page.click(".dialog .pushbutton.default");
+    const r = await page.evaluate(() => {
+        const d = window.kaint.doc, data = d.activeLayer.ctx.getImageData(0, 0, d.width, d.height).data, set = new Set();
+        for (let i = 0; i < data.length; i += 4)
+            set.add(data.slice(i, i + 4).join());
+        return { colors: set.size, step: d.history.steps[d.history.index].name, preview: !!d.preview };
+    });
+    check(cells > 1 && cells <= 4 && r.colors <= 4 && r.step === "Reducir colores" && !r.preview, `Reducir colores (${cells}, ${JSON.stringify(r)})`);
+
+    const box = await page.evaluate(async () => {
+        const k = window.kaint, { Document } = await import("./js/core/Document.js"), { Selection } = await import("./js/core/Selection.js");
+        const doc = new Document(200, 100, { background: null });
+        doc.activeLayer.ctx.fillRect(50, 20, 40, 30);
+        k.addDocument(doc);
+        doc.setSelection(Selection.rect(200, 100, 0, 0, 200, 100));
+        k.tools.select("moveselectedpixels");
+        const b = k.tools.current.restBox();
+        return [b.base.x, b.base.y, b.base.w, b.base.h];
+    });
+    check(JSON.stringify(box) === "[50,20,40,30]", `recuadro de Mover píxeles en lo que tiene píxeles (${JSON.stringify(box)})`);
 }
 
 // Todas las páginas de Configuración se abren sin errores.

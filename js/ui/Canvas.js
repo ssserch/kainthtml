@@ -487,13 +487,27 @@ export class CanvasView extends EventTarget {
     }
 
     zoomIn(anchor = null) {
-        const next = ZoomPresets.find((z) => z > this.zoom * 1.0001);
-        this.setZoom(next ?? 64, anchor);
+        // (Durante el zum suave, desde el destino: varios toques seguidos se suman.)
+        const from = this.smoothZoom?.target ?? this.zoom;
+        const next = ZoomPresets.find((z) => z > from * 1.0001);
+        this.zoomStepTo(next ?? 64, anchor);
     }
 
     zoomOut(anchor = null) {
-        const prev = [...ZoomPresets].reverse().find((z) => z < this.zoom * 0.9999);
-        this.setZoom(prev ?? 0.01, anchor);
+        const from = this.smoothZoom?.target ?? this.zoom;
+        const prev = [...ZoomPresets].reverse().find((z) => z < from * 0.9999);
+        this.zoomStepTo(prev ?? 0.01, anchor);
+    }
+
+    // El zum de los botones: animado con el zum suave (Configuración).
+    zoomStepTo(z, anchor) {
+        if (Settings.get("smoothNavigation") !== true || !this.doc || this.rotation) {
+            this.setZoom(z, anchor);
+            return;
+        }
+        this.smoothZoom = { target: z, anchor };
+        this.smoothScroll = null;
+        this.startSmooth();
     }
 
     fitZoom() {
@@ -853,7 +867,7 @@ export class CanvasView extends EventTarget {
             this.drawPixelGrid(ctx, v);
         this.drawSelection(ctx);
         this.renderRulers();
-        if (this.tool) {
+        if (this.tool && !this.layer3d?.routes(this.tool)) {
             ctx.save();
             this.tool.paintOverlay?.(ctx, this);
             ctx.restore();
@@ -1558,6 +1572,9 @@ export class CanvasView extends EventTarget {
             this.setCursor(handCursor(true));
         } else if (this.spaceDown) {
             this.setCursor(handCursor(false));
+        } else if (this.layer3d?.routes(this.tool)) {
+            // Capa 3D: el puntero normal (lo que hace es mover el modelo).
+            this.setCursor("default");
         } else {
             const outline = this.brushCursor();
             this.outlineInCursor = !!outline && !this.outlineNearEdge;
@@ -1813,7 +1830,7 @@ export class CanvasView extends EventTarget {
 
     // Inercia: la imagen sigue con la velocidad de los últimos 100 ms y se frena poco a poco.
     flingFrom(samples) {
-        if (!samples || samples.length < 2)
+        if (Settings.get("smoothDrag") === false || !samples || samples.length < 2)
             return;
         const a = samples[0], b = samples[samples.length - 1], dt = b.t - a.t;
         if (dt <= 0 || performance.now() - b.t > 80)
@@ -1967,6 +1984,13 @@ export class CanvasView extends EventTarget {
             this.dispatchEvent(new CustomEvent("pen-eraser", { detail: true }));
             te.button = "left";
         }
+        // Capa 3D: lo que pintaría gira el modelo (con Mayús lo mueve; con Ctrl, el tamaño). Las
+        // herramientas 2D no la cambian como imagen (para eso, «Renderizar como imagen»).
+        if (e.button === 0 && this.layer3d?.routes(this.tool)) {
+            this.drag3d = true;
+            this.layer3d.press(te);
+            return;
+        }
         this.dragEvent = te;
         this.tool?.onPointerDown?.(te);
         this.update();
@@ -2030,13 +2054,17 @@ export class CanvasView extends EventTarget {
             this.scrollByScreen(this.panning.x - e.clientX, this.panning.y - e.clientY);
             this.panning.x = e.clientX;
             this.panning.y = e.clientY;
-            // Con el dedo, la Mano deja la imagen con inercia al soltar.
-            if (e.pointerType === "touch") {
+            // Con el arrastre suave (Configuración), la vista sigue deslizándose al soltarla.
+            {
                 const now = performance.now(), samples = this.panning.samples;
                 samples.push({ t: now, x: e.clientX, y: e.clientY });
                 while (samples.length > 2 && now - samples[0].t > 100)
                     samples.shift();
             }
+            return;
+        }
+        if (this.drag3d) {
+            this.layer3d?.move(te);
             return;
         }
         this.updateAutoScroll(te, e.buttons);
@@ -2053,13 +2081,18 @@ export class CanvasView extends EventTarget {
         this.stopAutoScroll();
         if (!this.doc)
             return;
+        if (this.drag3d && (e.button === 0 || e.type === "pointercancel")) {
+            this.drag3d = false;
+            this.layer3d?.release();
+            return;
+        }
         if (e.button === 0 || e.button === 2 || e.type === "pointercancel")
             this.dragEvent = null;
         if (this.panning) {
             const samples = this.panning.samples;
             this.panning = null;
             this.updateCursor();
-            if (e.pointerType === "touch" && e.type === "pointerup")
+            if (e.type === "pointerup")
                 this.flingFrom(samples);
             return;
         }

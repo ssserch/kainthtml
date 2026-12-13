@@ -60,6 +60,9 @@ const files = {
     "settings-interface": "settings_u_i_24", "settings-canvas": "settings_canvas_24", "settings-tools": "settings_tools_24",
     "settings-diagnostics": "settings_diagnostics_24", "settings-tablet": "settings_pen_and_tablet_24",
     "settings-plugins": "settings_plugins_24", "settings-performance": "settings_graphics_24", "settings-updates": "settings_updates_24",
+    // Los de Breeze que usa Kaint de escritorio en las mismas páginas (iguales en todos los sistemas).
+    "settings-icon-packs": "preferences-desktop-icons.svg", "settings-fonts": "preferences-desktop-font.svg",
+    "settings-keyboard": "preferences-desktop-keyboard-shortcut.svg",
     "status-selection": "selection_icon", "status-cursor": "cursor_x_y_icon", palette: "swatch_icon", "color-swap": "swap_icon",
     "dialog-warning": "warning_icon", "dialog-cancel": "cancel_icon", "dialog-ok-apply": "tool_strip_checked",
     "image-list-menu": "tool_bar_image_list_menu_open_button", "anchor": "anchor_chooser_control_anchor_image",
@@ -944,21 +947,6 @@ function drawAccumulate(ctx, on) {
     }
 }
 
-function drawPlay(ctx, pause) {
-    ctx.fillStyle = foreground();
-    ctx.beginPath();
-    if (pause) {
-        ctx.rect(4, 3, 3, 10);
-        ctx.rect(9, 3, 3, 10);
-    } else {
-        ctx.moveTo(4, 2.5);
-        ctx.lineTo(13, 8);
-        ctx.lineTo(4, 13.5);
-        ctx.closePath();
-    }
-    ctx.fill();
-}
-
 function drawCollab(ctx) {
     // Dos personas, una detrás de otra: el modo colaborativo.
     const person = (hx, hy, r, x, y, w, h, fill, edge) => {
@@ -1135,14 +1123,152 @@ function drawStainedGlass(ctx) {
     }
 }
 
+// Los del reproductor y otros botones del editor de GIF, con los trazados de Breeze que usa Kaint en
+// C++ (antes eran caracteres como ⏮ ⏪ 🔊, que el teléfono pinta como emojis). Son SVG del color de
+// lo que los rodea (currentColor): el editor de GIF es oscuro también con los temas claros, y
+// dibujados con el color del texto del tema no se veían.
+const breezePaths = {
+    "media-playback-start": ["m2 2v12l12-6z"],
+    "media-playback-pause": ["m2 2v12h4v-12zm8 0v12h4v-12z"],
+    "media-skip-backward": ["m9 2v12l-7-6zm-7 6v6h-2v-12h2zm14-6v12l-7-6z"],
+    "media-seek-backward": ["m8 2v12l-7-6zm7 0v12l-7-6z"],
+    "media-playback-stop": ["m2 2h12v12h-12z"],
+    "media-seek-forward": ["m8 2v12l7-6zm-7 0v12l7-6z"],
+    "media-skip-forward": ["m7 2v12l7-6zm7 6v6h2v-12h-2zm-14-6v12l7-6z"],
+    "audio-volume-high": ["m8 2-4 4v4l4 4h1v-12z", "m2 6v4h1v-4z",
+                          "m10.128906 4.615234-.3300779.988282a3 3 0 0 1 1.2011719 2.396484 3 3 0 0 1 -1.2011719 2.396484l.3281249.984375a4 4 0 0 0 1.873047-3.380859 4 4 0 0 0 -1.871094-3.384766z",
+                          "m9.9453125 2.332031-.1679687 1a5 5 0 0 1 3.2226562 4.667969 5 5 0 0 1 -3.2207031 4.671875l.1660156.998047a6 6 0 0 0 4.0546875-5.669922 6 6 0 0 0 -4.0546875-5.667969z"],
+    "audio-volume-muted": ["m4 6.01563v3.98437l4 4h1v-2.984375z", "m2 6v4h1v-4z", "m8 2-1.990234 1.990234 2.990234 2.982422v-4.972656z",
+                           ["m2 2.707107.707107-.707107 11.292893 11.267023-.707109.732975z", "#da4453"]],
+    "document-edit": ["M 10.398438 2 L 5.2871094 7.1113281 L 2 10.398438 L 2 14 L 5.6015625 14 L 14 5.6015625 L 10.398438 2 z M 8.3496094 5.4902344 L 10.509766 7.6503906 L 7.3359375 10.826172 L 7.3359375 10.150391 L 6.3222656 10.171875 L 5.2871094 10.171875 L 5.2871094 9.1367188 L 5.2871094 8.5507812 L 6.7285156 7.1113281 L 8.3496094 5.4902344 z M 4.2734375 9.5644531 L 4.2734375 11.185547 L 5.3085938 11.185547 L 6.3007812 11.185547 L 6.3222656 11.837891 L 5.2421875 12.919922 L 3.8007812 12.919922 L 3.0800781 12.199219 L 3.0800781 10.757812 L 4.2734375 9.5644531 z"],
+    "go-previous": ["M4.293 8l6 6 .707-.707L5.707 8 11 2.707 10.293 2l-6 6z"],
+};
+
+function breezeSvg(name, size) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("width", size);
+    svg.setAttribute("height", size);
+    svg.setAttribute("class", "kicon");
+    svg.dataset.icon = name;
+    svg.dataset.size = size;
+    for (const path of breezePaths[name]) {
+        const [d, color] = Array.isArray(path) ? path : [path];
+        const p = document.createElementNS(ns, "path");
+        p.setAttribute("d", d);
+        p.setAttribute("fill", color || "currentColor");
+        svg.append(p);
+    }
+    return svg;
+}
+
+// Como imagen (menús, títulos de ventana): con el color del texto del tema.
+function breezeUrl(name) {
+    const paths = breezePaths[name].map((path) => {
+        const [d, color] = Array.isArray(path) ? path : [path];
+        return `<path d="${d}" fill="${color || foreground()}"/>`;
+    });
+    return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">${paths.join("")}</svg>`)}`;
+}
+
+// Las asas de las ventanas en el teléfono: dibujos de una línea del color del texto (antes, los
+// iconos de colores de las ventanas, que en el teléfono parecían emojis). Los mismos que en C++
+// (MobilePanels.cpp).
+function handleStroke(ctx, width = 1.7) {
+    ctx.strokeStyle = ctx.fillStyle = foreground();
+    ctx.lineWidth = width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+}
+
+function drawHandleTools(ctx) {
+    // Un pincel: el mango, la virola y la punta.
+    handleStroke(ctx, 2.2);
+    ctx.beginPath();
+    ctx.moveTo(16.5, 3.5);
+    ctx.lineTo(10.4, 9.6);
+    ctx.stroke();
+    ctx.lineWidth = 3.6;
+    ctx.beginPath();
+    ctx.moveTo(10.6, 9.4);
+    ctx.lineTo(9.5, 10.5);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(8.7, 11);
+    ctx.bezierCurveTo(6, 10.6, 4.4, 12.4, 4.4, 14.4);
+    ctx.bezierCurveTo(4.4, 15.6, 3.8, 16.3, 3, 16.8);
+    ctx.bezierCurveTo(6.2, 17.6, 9.6, 16.4, 9.9, 12.4);
+    ctx.closePath();
+    ctx.fill();
+}
+
+function drawHandleHistory(ctx) {
+    // Un reloj con la flecha de volver atrás.
+    handleStroke(ctx);
+    const cx = 10.5, cy = 10, r = 6.5, rad = Math.PI / 180;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 200 * rad, 520 * rad);
+    ctx.stroke();
+    const a = 200 * rad, px = cx + r * Math.cos(a), py = cy + r * Math.sin(a);
+    const dx = Math.sin(a), dy = -Math.cos(a), nx = -dy, ny = dx;
+    ctx.beginPath();
+    ctx.moveTo(px - dx * 2.4, py - dy * 2.4);
+    ctx.lineTo(px + dx * 0.8 + nx * 2.4, py + dy * 0.8 + ny * 2.4);
+    ctx.lineTo(px + dx * 0.8 - nx * 2.4, py + dy * 0.8 - ny * 2.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 3.6);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx + 2.8, cy + 1.6);
+    ctx.stroke();
+}
+
+function drawHandleLayers(ctx) {
+    // Tres capas apiladas.
+    handleStroke(ctx);
+    ctx.beginPath();
+    ctx.moveTo(10, 2.5);
+    ctx.lineTo(17.5, 6.5);
+    ctx.lineTo(10, 10.5);
+    ctx.lineTo(2.5, 6.5);
+    ctx.closePath();
+    ctx.fill();
+    for (const y of [10, 13.5]) {
+        ctx.beginPath();
+        ctx.moveTo(2.5, y);
+        ctx.lineTo(10, y + 4);
+        ctx.lineTo(17.5, y);
+        ctx.stroke();
+    }
+}
+
+function drawHandleColors(ctx) {
+    // Una paleta: el contorno, el agujero del pulgar y tres manchas.
+    handleStroke(ctx);
+    ctx.beginPath();
+    ctx.arc(10, 10, 7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(12.6, 12.8, 1.7, 0, Math.PI * 2);
+    ctx.stroke();
+    for (const [x, y] of [[6.6, 8.2], [9.6, 5.6], [13.2, 6.8]]) {
+        ctx.beginPath();
+        ctx.arc(x, y, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
 const drawn = {
+    "handle-tools": [20, drawHandleTools], "handle-history": [20, drawHandleHistory],
+    "handle-layers": [20, drawHandleLayers], "handle-colors": [20, drawHandleColors],
     "effect-spherize": [16, drawSpherize], "effect-waves": [16, drawWaves], "effect-ordereddither": [16, drawOrderedDither],
     "effect-halftone": [16, drawHalftone], "effect-linocut": [16, drawLinocut], "effect-mosaic": [16, drawMosaic],
     "effect-pointillism": [16, drawPointillism], "effect-stainedglass": [16, drawStainedGlass],
     collab: [16, drawCollab],
     "object-locked": [16, drawLock],
     "eye-open": [16, (ctx) => drawEye(ctx, true)], "eye-closed": [16, (ctx) => drawEye(ctx, false)],
-    "media-playback-start": [16, (ctx) => drawPlay(ctx, false)], "media-playback-pause": [16, (ctx) => drawPlay(ctx, true)],
     "opt-accumulate:1": [16, (ctx) => drawAccumulate(ctx, true)], "opt-accumulate:0": [16, (ctx) => drawAccumulate(ctx, false)],
     rectangleselect: [20, drawRectSelect], ellipseselect: [20, drawEllipseSelect], lassoselect: [20, drawLasso],
     magicwand: [20, drawMagicWand], moveselectedpixels: [20, drawMove], moveselection: [20, drawMoveSelection],
@@ -1152,6 +1278,7 @@ const drawn = {
     pan: [20, drawPan], "pan-grab": [20, drawPanGrab],
     magneticlasso: [20, drawMagneticLasso], objectselection: [20, drawObjectSelection], remove: [20, drawRemoveTool],
     patch: [20, drawPatchTool], healingbrush: [20, drawHealingBrush], spothealing: [20, drawSpotHealing],
+    blurtool: [20, drawBlurTool], sharpentool: [20, drawSharpenTool], dodgetool: [20, drawDodgeTool], burntool: [20, drawBurnTool],
     "toolbar-cut": [16, drawCut], "toolbar-copy": [16, drawCopy], "toolbar-paste": [16, drawPaste],
     "toolbar-crop": [16, drawCrop], "toolbar-deselect": [16, drawDeselect],
 };
@@ -1281,6 +1408,74 @@ function drawRemoveTool(ctx) {
     ctx.restore();
     sparkle(ctx, 15.2, 4.6, 3.4, rgb(233, 182, 100), rgb(173, 135, 74));
     sparkle(ctx, 4, 4.4, 1.8, rgb(233, 182, 100), rgb(173, 135, 74));
+    puzzleBadge(ctx);
+}
+
+// Desenfocar, Enfocar, Sobreexponer y Subexponer (las de retoque de PhotoCraft; PdnIcons.cpp).
+function drawBlurTool(ctx) {
+    // Una gota de agua con un brillo.
+    ctx.beginPath();
+    ctx.moveTo(10, 2.2);
+    ctx.bezierCurveTo(12.8, 6.6, 15.8, 9.6, 15.8, 12.6);
+    ctx.bezierCurveTo(15.8, 16, 13.2, 18.2, 10, 18.2);
+    ctx.bezierCurveTo(6.8, 18.2, 4.2, 16, 4.2, 12.6);
+    ctx.bezierCurveTo(4.2, 9.6, 7.2, 6.6, 10, 2.2);
+    ctx.closePath();
+    fillStroke(ctx, rgb(128, 178, 232), rgb(46, 96, 160), 0.9);
+    ctx.beginPath();
+    ctx.arc(9, 13, 2.6, Math.PI * 0.75, Math.PI * 1.1);
+    ctx.strokeStyle = rgb(236, 246, 255);
+    ctx.lineWidth = 1.2;
+    ctx.lineCap = "round";
+    ctx.stroke();
+    puzzleBadge(ctx);
+}
+
+function drawSharpenTool(ctx) {
+    // Un triángulo afilado con su arista clara.
+    ctx.beginPath();
+    ctx.moveTo(10, 1.8);
+    ctx.lineTo(16.6, 17.6);
+    ctx.lineTo(3.4, 17.6);
+    ctx.closePath();
+    fillStroke(ctx, rgb(172, 180, 196), rgb(78, 84, 98), 0.9);
+    ctx.beginPath();
+    ctx.moveTo(10, 3.4);
+    ctx.lineTo(6, 15.8);
+    ctx.strokeStyle = rgb(244, 246, 250);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    puzzleBadge(ctx);
+}
+
+function drawDodgeTool(ctx) {
+    // Una paleta redonda con mango.
+    ctx.beginPath();
+    ctx.moveTo(12.6, 10.6);
+    ctx.lineTo(17.4, 18);
+    ctx.strokeStyle = rgb(90, 90, 96);
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = "round";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(8.8, 8, 6.2, 0, Math.PI * 2);
+    fillStroke(ctx, rgb(250, 222, 120), rgb(70, 70, 76), 0.9);
+    ctx.beginPath();
+    ctx.arc(7.4, 6.6, 2, 0, Math.PI * 2);
+    ctx.fillStyle = rgb(255, 246, 206);
+    ctx.fill();
+    puzzleBadge(ctx);
+}
+
+function drawBurnTool(ctx) {
+    // Un círculo medio oscuro (la mano que tapa la luz).
+    ctx.beginPath();
+    ctx.arc(10, 10, 7.6, 0, Math.PI * 2);
+    fillStroke(ctx, rgb(214, 160, 112), rgb(60, 48, 40), 0.9);
+    ctx.beginPath();
+    ctx.arc(10, 10, 7.6, Math.PI / 2, Math.PI * 1.5);
+    ctx.closePath();
+    fillStroke(ctx, rgb(110, 72, 44), rgb(60, 48, 40), 0.9);
     puzzleBadge(ctx);
 }
 
@@ -1433,6 +1628,8 @@ function packedTool(name) {
 
 // Un icono de 'size' px: <img> para los PNG y <canvas> para los dibujados.
 export function icon(name, size = 16) {
+    if (breezePaths[name] && !customIcons.has(name))
+        return breezeSvg(name, size);
     if (files[name] || packedTool(name) || customIcons.has(name)) {
         const img = document.createElement("img");
         img.className = "kicon";
@@ -1462,6 +1659,8 @@ export function icon(name, size = 16) {
 export function iconUrl(name, size = 24) {
     if (customIcons.has(name))
         return customIcons.get(name);
+    if (breezePaths[name])
+        return breezeUrl(name);
     const packed = files[name] ? IconPacks.file("icons", files[name]) : packedTool(name);
     if (packed)
         return packed;
@@ -1504,6 +1703,7 @@ const pdnToolCursors = {
     paintbucket: "paintbucket", gradient: "cross", paintbrush: "cross", eraser: "eraser", pencil: "pencil",
     colorpicker: "colorpicker", clonestamp: "clonestamp", recolor: "recolor", text: "text", linecurve: "cross", shapes: "cross",
     magneticlasso: "cross", objectselection: "rectselect", remove: "cross", patch: "cross", healingbrush: "cross", spothealing: "cross",
+    blurtool: "cross", sharpentool: "cross", dodgetool: "cross", burntool: "cross",
 };
 
 export function pdnCursors() {
@@ -1575,7 +1775,7 @@ const cursorTips = {
     paintbrush: [2.4, 18.4], eraser: [3.1, 14.8], pencil: [2, 18], colorpicker: [2.2, 17.8], clonestamp: [10, 17.2],
     recolor: [6, 14], linecurve: [3.4, 16.4], shapes: [1.6, 2.8],
     magneticlasso: [2.2, 17.6], objectselection: [2.5, 2.5], remove: [3.8, 16.2], patch: [5.6, 5.6], healingbrush: [9.6, 9.6],
-    spothealing: [6.4, 13.6],
+    spothealing: [6.4, 13.6], blurtool: [10, 12], sharpentool: [10, 2], dodgetool: [8.8, 8], burntool: [10, 10],
 };
 const kCursor = 20;
 

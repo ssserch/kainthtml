@@ -21,6 +21,15 @@
       "files": []
     },
     {
+      "id": "kaint.brush3d",
+      "name": "3D Brush",
+      "version": "1.0.0",
+      "author": "SSSerch",
+      "description": "Draws in 3D on 3D layers: tubes (or ribbons, squares and stars) with their color, thickness, finish (matte, glossy or metallic), thin tips and smooth curves. The white dots are the nodes of the chosen stroke: drag them to move them in 3D (with Shift, forward or back); click outside them to let go. Its window appears with a 3D layer in front (Layers > Add new 3D layer, or Shift+click on the new layer button). Desktop only.",
+      "feature": "brush3d",
+      "files": []
+    },
+    {
       "id": "kaint.tiledpalettequant",
       "name": "Tiled Palette Quant",
       "version": "1.0.0",
@@ -38,9 +47,53 @@
           "size": 10856
         }
       ]
+    },
+    {
+      "id": "kaint.looks",
+      "name": "Kaint Looks",
+      "version": "1.0.0",
+      "author": "SSSerch",
+      "description": "Seven light and style effects: Moonlight, Sunny Afternoon, Grainy Night (a grainy night photo), TV Monitor (scanlines, RGB mask and curvature), Scratches (old film with scratches, dust and toning), Comic and HDR Look. Fast on the desktop and also in Kaint.HTML.",
+      "effects": [
+        "Moonlight",
+        "Sunny Afternoon",
+        "Grainy Night",
+        "TV Monitor",
+        "Scratches",
+        "Comic",
+        "HDR Look"
+      ],
+      "files": [
+        {
+          "path": "kaint/kaint-looks.paintjs",
+          "sha256": "4bb8ccf4e59d63661b3ee93d837d6cd3f44c5210cd102b8bd6ed922a6bc88b4f",
+          "size": 7538
+        }
+      ]
     }
   ],
   "photocraft": [
+    {
+      "id": "kaint.photocraft.render",
+      "name": "PhotoCraft Render",
+      "version": "1.0.0",
+      "author": "ArtCraft Team and the PhotoCraft contributors (port: SSSerch)",
+      "license": "MIT OR Apache-2.0",
+      "website": "https://github.com/storytold/photocraft",
+      "description": "PhotoCraft's Lighting Effects (spot, point and infinite lights over the image, with gloss, metallic and texture relief), Lens Flare (four lens types) and Fibers, ported to paint.js: they work in Kaint and in Kaint.HTML.",
+      "effects": [
+        "Lighting Effects",
+        "Lens Flare",
+        "Fibers"
+      ],
+      "files": [
+        {
+          "path": "photocraft/photocraft-render.paintjs",
+          "sha256": "03b016946f373a170d78c46dc1334879bf2322b07bda3504f035e4f861f3f07f",
+          "size": 128333
+        }
+      ]
+    },
     {
       "id": "org.photocraft.community.film-emulation",
       "name": "Film Emulation Toolkit",
@@ -838,11 +891,263 @@
       "group": "boltbait"
     },
     {
+      "id": "pdn.vandermotten.paintdotneteffects.blurs",
+      "name": "Average and Smart Blur",
+      "version": "5.1.0.0",
+      "author": "Kris Vandermotten",
+      "website": "https://vandermotten.be/paintdotnet",
+      "description": "Average Blur, a plain box blur, and Smart Blur, which smooths the image but keeps its edges sharp. Paint.NET 5 plugin: it needs Kaint's .NET plugin system.",
+      "effects": [
+        "Average Blur",
+        "Smart Blur"
+      ],
+      "files": [
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.Blurs.dll",
+          "sha256": "883436b3808f1887e6dc53b10e5d0c684af6567ae9e9cae454885cd03a96858b",
+          "size": 16384
+        },
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.dll",
+          "sha256": "ec64ddb6593cb5b350f8ec9a09e80cf542c00b8dc933134e2dfc0dd6298a2fe5",
+          "size": 27648
+        }
+      ],
+      "group": "vandermotten"
+    },
+    {
+      "id": "pdn.vandermotten.paintdotneteffects.coloraccent",
+      "name": "Color Accent",
+      "version": "5.1.0.0",
+      "author": "Kris Vandermotten",
+      "website": "https://vandermotten.be/paintdotnet",
+      "description": "Keeps one color (with a tolerance) and turns the rest of the image gray. Paint.NET 5 plugin: it needs Kaint's .NET plugin system.",
+      "effects": [
+        "Color Accent"
+      ],
+      "files": [
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.ColorAccent.dll",
+          "sha256": "cf740f342a2fb9f7257dd943eee6c06b783d0ea2b9a6f4b3d24f31ea63dd172d",
+          "size": 11776
+        },
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.dll",
+          "sha256": "ec64ddb6593cb5b350f8ec9a09e80cf542c00b8dc933134e2dfc0dd6298a2fe5",
+          "size": 27648
+        }
+      ],
+      "group": "vandermotten"
+    },
+    {
+      "id": "pdn.vandermotten.paintdotneteffects.dropshadow",
+      "name": "Drop Shadow",
+      "version": "5.1.0.0",
+      "author": "Kris Vandermotten",
+      "website": "https://vandermotten.be/paintdotnet",
+      "description": "Adds a drop shadow to the objects of the layer, with offset, widening, blur and color. Paint.NET 5 plugin: it needs Kaint's .NET plugin system.",
+      "effects": [
+        "Drop Shadow"
+      ],
+      "files": [
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.DropShadow.dll",
+          "sha256": "0c4f638e9b6b1d134f3e9aa9917df2c90317662ee63960d8724488a1f54ff9a6",
+          "size": 33280
+        },
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.dll",
+          "sha256": "ec64ddb6593cb5b350f8ec9a09e80cf542c00b8dc933134e2dfc0dd6298a2fe5",
+          "size": 27648
+        }
+      ],
+      "group": "vandermotten"
+    },
+    {
+      "id": "pdn.vandermotten.paintdotneteffects.duotones",
+      "name": "Duotones",
+      "version": "5.1.0.0",
+      "author": "Kris Vandermotten",
+      "website": "https://vandermotten.be/paintdotnet",
+      "description": "Duotone adjustments with two colors: as light, as ink on paper or as a recolor. Paint.NET 5 plugin: it needs Kaint's .NET plugin system.",
+      "effects": [
+        "Duotone Light",
+        "Duotone Ink on Paper",
+        "Duotone Recolor"
+      ],
+      "files": [
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.Duotones.dll",
+          "sha256": "5f31d564821abce7bf9843b3a76eb0999d763c5585b177cd5838ac99ccaf3f11",
+          "size": 16896
+        },
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.dll",
+          "sha256": "ec64ddb6593cb5b350f8ec9a09e80cf542c00b8dc933134e2dfc0dd6298a2fe5",
+          "size": 27648
+        }
+      ],
+      "group": "vandermotten"
+    },
+    {
+      "id": "pdn.vandermotten.paintdotneteffects.fadeedge",
+      "name": "Fade Edge",
+      "version": "5.1.0.0",
+      "author": "Kris Vandermotten",
+      "website": "https://vandermotten.be/paintdotnet",
+      "description": "Fades the edges of the image or selection to transparent, with a rectangular or circular shape. Paint.NET 5 plugin: it needs Kaint's .NET plugin system.",
+      "effects": [
+        "Fade Edge"
+      ],
+      "files": [
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.FadeEdge.dll",
+          "sha256": "105968a50105d19e1655a65d2f9844181c642cc1f3f581773f11dbc4cb359ba8",
+          "size": 14336
+        },
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.dll",
+          "sha256": "ec64ddb6593cb5b350f8ec9a09e80cf542c00b8dc933134e2dfc0dd6298a2fe5",
+          "size": 27648
+        }
+      ],
+      "group": "vandermotten"
+    },
+    {
+      "id": "pdn.vandermotten.paintdotneteffects.gradient",
+      "name": "Four-Corner Gradient",
+      "version": "5.1.0.0",
+      "author": "Kris Vandermotten",
+      "website": "https://vandermotten.be/paintdotnet",
+      "description": "Renders a gradient with a color in each corner, adjustable midpoints and high quality dithering. Paint.NET 5 plugin: it needs Kaint's .NET plugin system.",
+      "effects": [
+        "Gradient"
+      ],
+      "files": [
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.Gradient.dll",
+          "sha256": "61afd6020b6f84158dc7acc344a7f3f4f3536cbb4310af2103d7f8941939b9ca",
+          "size": 15872
+        },
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.dll",
+          "sha256": "ec64ddb6593cb5b350f8ec9a09e80cf542c00b8dc933134e2dfc0dd6298a2fe5",
+          "size": 27648
+        }
+      ],
+      "group": "vandermotten"
+    },
+    {
+      "id": "pdn.vandermotten.paintdotneteffects.grid",
+      "name": "Gridlines",
+      "version": "5.1.0.0",
+      "author": "Kris Vandermotten",
+      "website": "https://vandermotten.be/paintdotnet",
+      "description": "Draws gridlines with their own horizontal and vertical spacing and color. Paint.NET 5 plugin: it needs Kaint's .NET plugin system.",
+      "effects": [
+        "Gridlines"
+      ],
+      "files": [
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.Grid.dll",
+          "sha256": "feb226b8b6da90187f80e52ad3a4006d2182dfe2cb3abfe701c1566a95cb517a",
+          "size": 13312
+        },
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.dll",
+          "sha256": "ec64ddb6593cb5b350f8ec9a09e80cf542c00b8dc933134e2dfc0dd6298a2fe5",
+          "size": 27648
+        }
+      ],
+      "group": "vandermotten"
+    },
+    {
+      "id": "pdn.vandermotten.paintdotneteffects.maketransparent",
+      "name": "Make Color Transparent",
+      "version": "5.1.0.0",
+      "author": "Kris Vandermotten",
+      "website": "https://vandermotten.be/paintdotnet",
+      "description": "Makes one color of the image transparent, softly, with a threshold for full transparency. Paint.NET 5 plugin: it needs Kaint's .NET plugin system.",
+      "effects": [
+        "Make Color Transparent"
+      ],
+      "files": [
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.MakeTransparent.dll",
+          "sha256": "39d2c5bb916c903775c9f7bdd8eff57ea54385ea1c1ac03d5e7fbefc86604c29",
+          "size": 11776
+        },
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.dll",
+          "sha256": "ec64ddb6593cb5b350f8ec9a09e80cf542c00b8dc933134e2dfc0dd6298a2fe5",
+          "size": 27648
+        }
+      ],
+      "group": "vandermotten"
+    },
+    {
+      "id": "pdn.vandermotten.paintdotneteffects.monochromes",
+      "name": "Monochromes",
+      "version": "5.1.0.0",
+      "author": "Kris Vandermotten",
+      "website": "https://vandermotten.be/paintdotnet",
+      "description": "Monochrome adjustments: cyanotype, grayscale on colored paper, ink on paper and recolor. Paint.NET 5 plugin: it needs Kaint's .NET plugin system.",
+      "effects": [
+        "Cyanotype",
+        "Grayscale on Colored Paper",
+        "Monochrome Ink on Paper",
+        "Monochrome Recolor"
+      ],
+      "files": [
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.Monochromes.dll",
+          "sha256": "a8a730ca288eca223375643bc005c87b4df5b4128b19f533be2d32ef2159c7b4",
+          "size": 19456
+        },
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.dll",
+          "sha256": "ec64ddb6593cb5b350f8ec9a09e80cf542c00b8dc933134e2dfc0dd6298a2fe5",
+          "size": 27648
+        }
+      ],
+      "group": "vandermotten"
+    },
+    {
+      "id": "pdn.vandermotten.paintdotneteffects.objectalign",
+      "name": "Object Align",
+      "version": "5.1.0.0",
+      "author": "Kris Vandermotten",
+      "website": "https://vandermotten.be/paintdotnet",
+      "description": "Moves the object of the layer (its non-transparent pixels) to an edge or to the center of the image or selection. Paint.NET 5 plugin: it needs Kaint's .NET plugin system.",
+      "effects": [
+        "Horizontal: Left",
+        "Center Horizontally",
+        "Horizontal: Right",
+        "Vertical: Top",
+        "Center Vertically",
+        "Vertical: Bottom",
+        "Center Both"
+      ],
+      "files": [
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.ObjectAlign.dll",
+          "sha256": "fe4bc357333a45210b4b2cc6a388e34349cb1fda856526c64497d8318fe6ac28",
+          "size": 20480
+        },
+        {
+          "path": "paintnet/Vandermotten.PaintDotNetEffects.dll",
+          "sha256": "ec64ddb6593cb5b350f8ec9a09e80cf542c00b8dc933134e2dfc0dd6298a2fe5",
+          "size": 27648
+        }
+      ],
+      "group": "vandermotten"
+    },
+    {
       "id": "pdn.pxeexpansion",
       "name": "1px Expansion",
       "version": "1.0.4437.36287",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Grows the opaque pixels of the layer by one pixel.",
       "effects": [
         "1px Expansion"
@@ -860,7 +1165,7 @@
       "name": "2D Image Filter",
       "version": "1.1.3.3",
       "author": "Hawkynt",
-      "website": "http://code.google.com/p/2dimagefilter/",
+      "website": "https://forums.paint.net/topic/24270-hawkynts-2d-imagefilter-library/",
       "description": "Pixel-art scalers (Scale2x, hq2x, xBR, Eagle...) and resamplers from the 2dimagefilter library.",
       "effects": [
         "2D Image Filter"
@@ -878,7 +1183,7 @@
       "name": "AA's_Assistant",
       "version": "1.1.4329.33034",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Softens the jagged edge of a cut-out object and fine-tunes its transparency.",
       "effects": [
         "AA's_Assistant"
@@ -896,7 +1201,7 @@
       "name": "Advanced Kaleidoscope",
       "version": "1.0.7194.37638",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "A kaleidoscope with adjustable slices, angle and center.",
       "effects": [
         "Advanced Kaleidoscope"
@@ -914,7 +1219,7 @@
       "name": "Alpha_to_0",
       "version": "1.0.4452.22746",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Makes every pixel below a level fully transparent.",
       "effects": [
         "Alpha_to_0"
@@ -932,7 +1237,7 @@
       "name": "Alpha_to_255",
       "version": "1.0.4452.22782",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Makes every semi-transparent pixel fully opaque.",
       "effects": [
         "Alpha_to_255"
@@ -950,7 +1255,7 @@
       "name": "Black and Alpha+",
       "version": "1.2.4329.272",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Turns brightness into transparency over a solid color.",
       "effects": [
         "Black and Alpha+"
@@ -968,7 +1273,7 @@
       "name": "Borders N' Shapes",
       "version": "4.0.4642.26476",
       "author": "Zach Walker (pyrochild)",
-      "website": "",
+      "website": "https://github.com/bsneeze",
       "description": "Draws borders, grids and shapes on the image.",
       "effects": [
         "Borders N' Shapes"
@@ -986,7 +1291,7 @@
       "name": "Camera Trouser Flare",
       "version": "1.1.4600.41268",
       "author": "Stuart Radforth",
-      "website": "http://www.getpaint.net/redirect/plugins.html",
+      "website": "https://forums.paint.net/topic/25128-lens-flare-plugin/",
       "description": "Renders a camera lens flare.",
       "effects": [
         "Camera Trouser Flare"
@@ -1022,7 +1327,7 @@
       "name": "Circle Text",
       "version": "1.4.4415.32488",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Writes text along a circle.",
       "effects": [
         "Circle Text"
@@ -1040,7 +1345,7 @@
       "name": "Color Balance+",
       "version": "1.1.4330.37850",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Color balance for shadows, midtones and highlights.",
       "effects": [
         "Color Balance+"
@@ -1058,7 +1363,7 @@
       "name": "Color Magic",
       "version": "1.0.7186.9639",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23/Paint.net-Plugins",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "Swaps and remixes the color channels.",
       "effects": [
         "Color Magic"
@@ -1076,7 +1381,7 @@
       "name": "Color Match",
       "version": "4.2.7630.21216",
       "author": "Zach Walker (pyrochild)",
-      "website": "http://forums.getpaint.net/index.php?showtopic=7291",
+      "website": "https://github.com/bsneeze",
       "description": "Matches the colors of the image to another color.",
       "effects": [
         "Color Match"
@@ -1094,7 +1399,7 @@
       "name": "Cubic Transformation",
       "version": "2.0.7235.39373",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23/Paint.net-Plugins",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "Folds the image into a cube-like shape.",
       "effects": [
         "Cubic Transformation"
@@ -1112,7 +1417,7 @@
       "name": "Curves+",
       "version": "4.0.6119.31044",
       "author": "Zach Walker (pyrochild)",
-      "website": "http://forums.getpaint.net/index.php?showtopic=7291",
+      "website": "https://github.com/bsneeze",
       "description": "Curves with more channels (RGB, HSV, CMYK, alpha) and modes.",
       "effects": [
         "Curves+"
@@ -1126,34 +1431,11 @@
       ]
     },
     {
-      "id": "pdn.vandermotten.paintdotneteffects.dropshadow",
-      "name": "Drop Shadow",
-      "version": "3.8.0.0",
-      "author": "Kris Vandermotten",
-      "website": "http://users.telenet.be/krisvandermotten/Downloads/PaintDotNetEffects.html",
-      "description": "Adds a drop shadow to the objects of the layer.",
-      "effects": [
-        "Drop Shadow"
-      ],
-      "files": [
-        {
-          "path": "paintnet/Vandermotten.PaintDotNetEffects.DropShadow.dll",
-          "sha256": "76e921d480b473ead45b5a8abdb4740d34438cad374133d9883688c0ed7c614d",
-          "size": 23040
-        },
-        {
-          "path": "paintnet/Vandermotten.PaintDotNetEffects.dll",
-          "sha256": "f513c18b9dbedd98ac150025bb0caa893a6dacf3a1c3e7be34b79772470b77d8",
-          "size": 24064
-        }
-      ]
-    },
-    {
       "id": "pdn.eoeffects",
       "name": "Evan Olds' Effects",
       "version": "1.10.16.12",
       "author": "Evan Olds",
-      "website": "",
+      "website": "https://forums.paint.net/topic/13003-evans-effects-open-source-as-of-october-16-2012/",
       "description": "Mirrors, Quadrilateral Reshape, Conditional Hue/Saturation, 3D Object, Pie Chart and Polygonal Transparency.",
       "effects": [
         "Mirror top half over bottom half",
@@ -1180,7 +1462,7 @@
       "name": "Film",
       "version": "4.0.4642.26607",
       "author": "Zach Walker (pyrochild)",
-      "website": "",
+      "website": "https://github.com/bsneeze",
       "description": "Gives the photo the look of old film.",
       "effects": [
         "Film"
@@ -1198,7 +1480,7 @@
       "name": "Galaxy Transformation",
       "version": "1.0.7267.41850",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23/Paint.net-Plugins",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "Twists the image into a spiral galaxy.",
       "effects": [
         "Galaxy Transformation"
@@ -1216,7 +1498,7 @@
       "name": "Glass Blur",
       "version": "1.1.7212.26179",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23/Paint.net-Plugins",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "Blurs the image as if seen through frosted glass.",
       "effects": [
         "Glass Blur"
@@ -1234,7 +1516,7 @@
       "name": "Gradient Bars",
       "version": "4.0.5152.23084",
       "author": "Zach Walker (pyrochild)",
-      "website": "http://forums.getpaint.net/index.php?showtopic=7291",
+      "website": "https://github.com/bsneeze",
       "description": "Renders a bar chart of gradients.",
       "effects": [
         "Gradient Bars"
@@ -1252,7 +1534,7 @@
       "name": "Gradient Blocks",
       "version": "4.0.4642.26658",
       "author": "Zach Walker (pyrochild)",
-      "website": "",
+      "website": "https://github.com/bsneeze",
       "description": "Blurs the image into gradient blocks.",
       "effects": [
         "Gradient Blocks"
@@ -1270,7 +1552,7 @@
       "name": "Gradient Grid",
       "version": "4.0.6436.36068",
       "author": "Zach Walker (pyrochild)",
-      "website": "http://forums.getpaint.net/index.php?showtopic=7291",
+      "website": "https://github.com/bsneeze",
       "description": "Renders a grid of gradients.",
       "effects": [
         "Gradient Grid"
@@ -1288,7 +1570,7 @@
       "name": "Gradient Mapping",
       "version": "4.0.6547.33963",
       "author": "Zach Walker (pyrochild)",
-      "website": "http://forums.getpaint.net/index.php?showtopic=7291",
+      "website": "https://github.com/bsneeze",
       "description": "Maps the brightness of the image to a gradient of colors.",
       "effects": [
         "Gradient Mapping"
@@ -1306,7 +1588,7 @@
       "name": "Grid Warp",
       "version": "4.0.6544.34496",
       "author": "Zach Walker (pyrochild)",
-      "website": "http://forums.getpaint.net/index.php?showtopic=7291",
+      "website": "https://github.com/bsneeze",
       "description": "Warps the image by dragging the points of a grid.",
       "effects": [
         "Grid Warp"
@@ -1324,7 +1606,7 @@
       "name": "ImageInText",
       "version": "0.0.1.1",
       "author": "toe_head2001 & xod",
-      "website": "http://www.getpaint.net/redirect/plugins.html",
+      "website": "https://forums.paint.net/profile/46943-toe_head2001/",
       "description": "Fills text with the background image.",
       "effects": [
         "ImageInText"
@@ -1342,7 +1624,7 @@
       "name": "Invert Anything",
       "version": "1.0.7213.37760",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23/Paint.net-Plugins",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "Inverts any channel: RGB, HSV or alpha.",
       "effects": [
         "Invert Anything"
@@ -1360,7 +1642,7 @@
       "name": "jchunn's Effects",
       "version": "1.0.0.0",
       "author": "eFunds Corporation",
-      "website": "",
+      "website": "https://forums.paint.net/topic/8408-jesse-chunn-plugin-pack-march-8-2008/",
       "description": "Varicose, Bricks, Color Replace, Stencil, Focal Point and Soften Edges.",
       "effects": [
         "Varicose",
@@ -1383,7 +1665,7 @@
       "name": "Jitter",
       "version": "4.0.4642.26986",
       "author": "Zach Walker (pyrochild)",
-      "website": "",
+      "website": "https://github.com/bsneeze",
       "description": "Shifts pixels at random.",
       "effects": [
         "Jitter"
@@ -1401,7 +1683,7 @@
       "name": "Lattice Transform",
       "version": "1.0.7215.30711",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23/Paint.net-Plugins",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "Repeats the image in a lattice.",
       "effects": [
         "Lattice Transform"
@@ -1419,7 +1701,7 @@
       "name": "Liquify",
       "version": "4.0.5873.25113",
       "author": "Zach Walker (pyrochild)",
-      "website": "http://forums.getpaint.net/index.php?showtopic=7291",
+      "website": "https://github.com/bsneeze",
       "description": "Push, pull, twirl and pinch the image with a brush.",
       "effects": [
         "Liquify"
@@ -1437,7 +1719,7 @@
       "name": "Metallize",
       "version": "1.2.4415.32969",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Gives the image a metallic look.",
       "effects": [
         "Metallize"
@@ -1455,7 +1737,7 @@
       "name": "Multi-Threshold",
       "version": "1.1.4330.38982",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Posterizes with several thresholds.",
       "effects": [
         "Multi-Threshold"
@@ -1473,7 +1755,7 @@
       "name": "Outline Object",
       "version": "4.0.4642.26954",
       "author": "Zach Walker (pyrochild)",
-      "website": "",
+      "website": "https://github.com/bsneeze",
       "description": "Draws an outline around the objects of the layer.",
       "effects": [
         "Outline Object"
@@ -1491,7 +1773,7 @@
       "name": "Perspective",
       "version": "2.1.4415.36116",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Changes the perspective of the image.",
       "effects": [
         "Perspective"
@@ -1509,7 +1791,7 @@
       "name": "Petscop NTSC",
       "version": "1.99.6781.35003",
       "author": "red#3510",
-      "website": "http://www.getpaint.net/redirect/plugins.html",
+      "website": "https://www.reddit.com/r/Petscop/comments/909ndn/petscop_ntsc_plugin_for_paintnet/",
       "description": "The NTSC filter from the Petscop web series.",
       "effects": [
         "Petscop NTSC"
@@ -1527,7 +1809,7 @@
       "name": "Pixel Art Scaling",
       "version": "1.0.0.0",
       "author": "Jonathan Pikalek",
-      "website": "http://www.getpaint.net/redirect/plugins.html",
+      "website": "https://forums.paint.net/topic/22560-pixel-art-scaling-plug-in-beta-release/",
       "description": "Scales pixel art with Scale2x, Scale3x and other algorithms.",
       "effects": [
         "Pixel Art Scaling"
@@ -1545,7 +1827,7 @@
       "name": "Pixelate+",
       "version": "4.0.4642.26940",
       "author": "Zach Walker (pyrochild)",
-      "website": "",
+      "website": "https://github.com/bsneeze",
       "description": "Pixelates with cells of several shapes.",
       "effects": [
         "Pixelate+"
@@ -1563,7 +1845,7 @@
       "name": "Polar Kaleidoscope",
       "version": "1.0.7188.40229",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23/Paint.net-Plugins",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "A kaleidoscope in polar coordinates.",
       "effects": [
         "Polar Kaleidoscope"
@@ -1581,7 +1863,7 @@
       "name": "Polar Reflection",
       "version": "1.0.7198.21126",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23/Paint.net-Plugins",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "Reflects the image around a circle.",
       "effects": [
         "Polar Reflection"
@@ -1599,7 +1881,7 @@
       "name": "Polar Singularity",
       "version": "1.0.7216.34965",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23/Paint.net-Plugins",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "Pulls the image into a tunnel.",
       "effects": [
         "Polar Singularity"
@@ -1617,7 +1899,7 @@
       "name": "PolyGlitch",
       "version": "1.4.0.0",
       "author": "Graham Sutherland",
-      "website": "http://www.getpaint.net/redirect/plugins.html",
+      "website": "https://forums.paint.net/topic/30276-glitch-effect-plugin-polyglitch-v14b/",
       "description": "Nineteen glitch effects: pixel sorting, displacement, YUV, interlacing and more.",
       "effects": [
         "3Displace",
@@ -1653,8 +1935,8 @@
         },
         {
           "path": "paintnet/DspToolbox/LICENSE",
-          "sha256": "53cf241e20c00c485ff837fe47cd4febe6e18818105cdb328223e796c96d504e",
-          "size": 1101
+          "sha256": "e92ec3fe7ab9ed6b5bee0e4ce4c5e0a3bd7d347c90f3a99381011a21604513d7",
+          "size": 1079
         }
       ]
     },
@@ -1663,7 +1945,7 @@
       "name": "Random Effect",
       "version": "4.0.4642.26928",
       "author": "Zach Walker (pyrochild)",
-      "website": "",
+      "website": "https://github.com/bsneeze",
       "description": "Applies a random effect.",
       "effects": [
         "Random Effect"
@@ -1681,7 +1963,7 @@
       "name": "Random Shape Fill",
       "version": "4.0.4642.26910",
       "author": "Zach Walker (pyrochild)",
-      "website": "",
+      "website": "https://github.com/bsneeze",
       "description": "Fills the selection with random shapes.",
       "effects": [
         "Random Shape Fill"
@@ -1699,7 +1981,7 @@
       "name": "Rectangular Inversion",
       "version": "2.0.7222.27910",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23/Paint.net-Plugins",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "Turns the image inside out around a rectangle.",
       "effects": [
         "Rectangular Inversion"
@@ -1717,7 +1999,7 @@
       "name": "Remove Black",
       "version": "1.0.7212.28737",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23/Paint.net-Plugins",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "Removes the black, keeping the colors as transparency.",
       "effects": [
         "Remove Black"
@@ -1735,7 +2017,7 @@
       "name": "Rotate/Zoom+",
       "version": "1.11.5237.17779",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Rotates, zooms and pans the layer.",
       "effects": [
         "Rotate/Zoom+"
@@ -1753,7 +2035,7 @@
       "name": "RotateText",
       "version": "1.1.4415.32628",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Writes rotated text.",
       "effects": [
         "RotateText"
@@ -1771,7 +2053,7 @@
       "name": "RotateTextSUI",
       "version": "1.1.4415.32713",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Writes rotated text (with a simpler window).",
       "effects": [
         "RotateTextSUI"
@@ -1789,7 +2071,7 @@
       "name": "ScriptLab",
       "version": "4.2.7616.26525",
       "author": "Zach Walker (pyrochild)",
-      "website": "http://forums.getpaint.net/index.php?showtopic=7291",
+      "website": "https://github.com/bsneeze",
       "description": "Runs a list of effects one after another.",
       "effects": [
         "ScriptLab"
@@ -1807,7 +2089,7 @@
       "name": "Self Spiral",
       "version": "1.0.7263.1666",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "Repeats the image in a spiral.",
       "effects": [
         "Self Spiral"
@@ -1825,7 +2107,7 @@
       "name": "Smudge",
       "version": "4.0.5873.25097",
       "author": "Zach Walker (pyrochild)",
-      "website": "http://forums.getpaint.net/index.php?showtopic=7291",
+      "website": "https://github.com/bsneeze",
       "description": "Smudges the image with a brush.",
       "effects": [
         "Smudge"
@@ -1843,7 +2125,7 @@
       "name": "Speech bubble",
       "version": "2.1.4445.42029",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Draws a speech bubble.",
       "effects": [
         "Speech bubble"
@@ -1861,7 +2143,7 @@
       "name": "Spherical Bulge",
       "version": "1.0.7224.336",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23/Paint.net-Plugins",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "Bulges the image like a sphere.",
       "effects": [
         "Spherical Bulge"
@@ -1879,7 +2161,7 @@
       "name": "SpiralText",
       "version": "1.4.4415.32775",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Writes text along a spiral.",
       "effects": [
         "SpiralText"
@@ -1897,7 +2179,7 @@
       "name": "Splatter",
       "version": "4.0.5873.25083",
       "author": "Zach Walker (pyrochild)",
-      "website": "http://forums.getpaint.net/index.php?showtopic=7291",
+      "website": "https://github.com/bsneeze",
       "description": "Paints splatters with a brush.",
       "effects": [
         "Splatter"
@@ -1915,7 +2197,7 @@
       "name": "Stitch",
       "version": "4.0.4642.26808",
       "author": "Zach Walker (pyrochild)",
-      "website": "",
+      "website": "https://github.com/bsneeze",
       "description": "Makes the image look like cross-stitch.",
       "effects": [
         "Stitch"
@@ -1933,7 +2215,7 @@
       "name": "TextPlus",
       "version": "1.0.0.0",
       "author": "dpy",
-      "website": "",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Text with outline, shadow and more.",
       "effects": [
         "TextPlus"
@@ -1951,7 +2233,7 @@
       "name": "TR's AlphaCutter",
       "version": "3.0.4.0",
       "author": "TechnoRobbo",
-      "website": "http://www.technorobbo.com/",
+      "website": "https://forums.paint.net/topic/26966-trs-alpha-cutter-v304-april-7th-2014/",
       "description": "Cuts out an object by its colors.",
       "effects": [
         "TR's AlphaCutter"
@@ -1969,7 +2251,7 @@
       "name": "TR's MonoLithic",
       "version": "1.0.6.24412",
       "author": "TechnoRobbo",
-      "website": "https://forums.getpaint.net/index.php?showtopic=108312",
+      "website": "https://forums.paint.net/topic/108312-trs-monolithic-3d-text-generator-feb-6-2022/",
       "description": "Creates 3D text.",
       "effects": [
         "TR's MonoLithic"
@@ -1987,7 +2269,7 @@
       "name": "Trace",
       "version": "1.0.7198.41170",
       "author": "Xhin",
-      "website": "https://github.com/Xhin23/Paint.net-Plugins",
+      "website": "https://forums.paint.net/profile/81957-xhin/content/?type=forums_topic_post&change_section=1",
       "description": "Traces the edges of the image.",
       "effects": [
         "Trace"
@@ -2005,7 +2287,7 @@
       "name": "Trail",
       "version": "4.0.4642.26791",
       "author": "Zach Walker (pyrochild)",
-      "website": "",
+      "website": "https://github.com/bsneeze",
       "description": "Leaves a trail behind the objects of the layer.",
       "effects": [
         "Trail"
@@ -2023,7 +2305,7 @@
       "name": "Twist",
       "version": "4.0.5873.25056",
       "author": "Zach Walker (pyrochild)",
-      "website": "http://forums.getpaint.net/index.php?showtopic=7291",
+      "website": "https://github.com/bsneeze",
       "description": "Twists the image around a point.",
       "effects": [
         "Twist"
@@ -2041,7 +2323,7 @@
       "name": "Waves",
       "version": "1.2.5.14072",
       "author": "MadJik",
-      "website": "http://forums.getpaint.net/index.php?showtopic=3625",
+      "website": "https://forums.paint.net/topic/3625-waves-plugin-ymd100725/",
       "description": "Waves and warps the image.",
       "effects": [
         "Waves"
@@ -2059,7 +2341,7 @@
       "name": "WaveText",
       "version": "1.2.4415.32811",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Writes text along a wave.",
       "effects": [
         "WaveText"
@@ -2077,7 +2359,7 @@
       "name": "WaveTextSUI",
       "version": "1.2.4415.33440",
       "author": "dpy",
-      "website": "http://paintnet.web.fc2.com/",
+      "website": "https://forums.paint.net/topic/16643-dpys-plugin-pack-2014-05-04/",
       "description": "Writes text along a wave (with a simpler window).",
       "effects": [
         "WaveTextSUI"
